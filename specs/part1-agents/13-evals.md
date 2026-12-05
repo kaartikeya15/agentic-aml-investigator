@@ -1,0 +1,75 @@
+# 13 — Evals
+
+**Status:** draft
+
+## Why
+
+Speed numbers mean nothing without quality numbers. Part 2 uses this harness as its
+quality gate for every optimization (constitution §10). And the LLM pipeline is only
+worth it if it beats simple baselines.
+
+## Metrics (on the frozen `eval` split)
+
+`eval` has 500 alerts with ≥150 true positives (spec 10). Positives are oversampled, so
+precision and workload reduction are reweighted to the real positive rate.
+
+| Metric | Definition | Target (initial guess) |
+|---|---|---|
+| **Escalation recall** | Share of true positives that are escalated | ≥ 0.95 (missing laundering is the expensive error) |
+| Escalation precision | Share of escalations that are true positives (reweighted) | Report it; maximize it subject to recall |
+| **Analyst workload reduction** | Share of alerts auto-closed at τ while recall holds (reweighted) | Headline metric |
+| Typology accuracy | Predicted vs `true_typology`, true positives only | Report it |
+| **Citation validity** | Share of claims passing `citation_check` | 1.00 after retries |
+| Schema validity | First-try valid JSON rate, per node | Report per engine and config |
+| SAR quality | LLM-judge rubric (5 Ws present, factual, concise, no speculation), 1–5 | ≥ 4.0 mean; I hand-grade 30 to calibrate the judge |
+| Sanctions adjudication | Precision and recall on the seeded matches | Report it |
+| E2E latency, tokens per alert | From traces | Feed spec 21 |
+
+**Uncertainty:** every rate is reported with a 95% confidence interval (Wilson interval
+for proportions, bootstrap for means). With ~150 positives, recall is only known to
+about ±0.03, so targets are read against the interval.
+
+**Calibration:** plot recall against auto-close rate as τ varies, and pick τ on the
+`pool` split, never on `eval`.
+
+## Baselines (same metrics, same split)
+
+| Baseline | What it is |
+|---|---|
+| Always escalate | Recall 1.0, workload reduction 0. The floor any system must beat on workload |
+| Rule score | Number and severity of rules fired, thresholded at the same recall |
+| Gradient-boosted model | Trained on `pool` using the aggregator's features (no LLM), thresholded at the same recall |
+| Risk score only | The aggregator's `risk_score` alone, thresholded at the same recall |
+
+The headline result compares workload reduction **at equal recall** across these and the
+full pipeline. If the LLM pipeline doesn't beat the gradient-boosted model on workload,
+we say so; its value then lies in the narrative, citations and review speed.
+
+## Quality gate for Part 2 experiments
+
+Comparisons are **paired**: the variant and the reference run on the same alerts. Default
+gate (an experiment may tighten it):
+
+- True positives escalated by the reference but missed by the variant: **≤ 3**
+- Citation validity: **1.00**
+- First-try schema validity: drop **≤ 0.02**
+- SAR judge mean: drop **≤ 0.2**
+
+## Harness
+
+- `make eval CONFIG=<serving-config>` runs the `eval` split, writes
+  `results/eval/<timestamp>_<config>.json`, prints metrics with intervals, and checks the
+  quality gate against the reference result.
+- `make baselines` computes the baseline rows once per data version.
+- The judge model is fixed and versioned. Run the judge separately from the system under test.
+
+## Acceptance criteria
+
+- [ ] One command produces the full metrics JSON plus a markdown summary, with intervals
+- [ ] Baseline rows computed and shown next to the pipeline
+- [ ] The diff view shows two configs side by side with each metric's change and the gate result
+- [ ] Judge agrees with my hand grades (Spearman ≥ 0.7 on the 30-case calibration set)
+
+## Plan
+
+_TBD._

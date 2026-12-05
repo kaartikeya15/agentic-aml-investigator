@@ -1,0 +1,146 @@
+# 11 — Agent Graph (LangGraph, Python)
+
+**Status:** draft
+
+## Why
+
+L1 investigation is a fixed procedure with steps that can run in parallel: collect
+evidence from several angles, weigh it, decide, document. That maps naturally to a graph
+with a parallel fan-out, a decision node, a writer, a citation check, and a human gate.
+The graph is kept small on purpose (constitution §7).
+
+## Graph
+
+```
+            ┌──────────┐
+ alert ───▶ │  intake  │  normalize alert, hypothesize typology          [fast]
+            └────┬─────┘
+     ┌───────────┼────────────────┐        (parallel, Send API)
+     ▼           ▼                ▼
+ txn_analyst  network_analyst  screening
+ [reasoner]   [reasoner]       [fast]
+     └───────────┴────────────────┘
+                 ▼
+         ┌────────────────┐
+         │   aggregator   │  merge evidence, dedupe, risk score         (code)
+         └───────┬────────┘
+                 ▼
+         ┌────────────────┐
+         │    decision    │  close | escalate, typology, rationale      [reasoner]
+         └───────┬────────┘
+       close ┌───┴──────────┐ escalate
+             ▼              ▼
+        close_memo      sar_writer                                     [writer]
+        (template)          │
+             │              ▼
+             │       ┌────────────────┐  fail (max 2 retries)
+             │       │ citation_check │ ──────────────▶ sar_writer
+             │       └───────┬────────┘                               (code)
+             └───────┬───────┘ pass
+                     ▼
+             ┌────────────────┐
+             │  human_review  │  interrupt(): approve / edit / override
+             └───────┬────────┘   (skipped on auto-close, see Modes)
+                     ▼
+                 finalize  → audit log, case status
+```
+
+The decision rationale also goes through `citation_check`; a failure there sends the
+case to `human_review` with the problem flagged rather than looping.
+
+## Node contracts
+
+Each analyst node calls **deterministic tools** first, then makes one LLM call that
+interprets the tool output and emits `Finding`s.
+
+| Node | Tools (code) | LLM output schema | max_tokens |
+|---|---|---|---|
+| intake | alert lookup | `IntakeResult {typology_hypotheses[], priority}` | 300 |
+| txn_analyst | windowed aggregates, velocity, round-amount ratio, in/out ratio, cash share, KYC profile lookup, expected-vs-actual volume | `Finding[]` | 800 |
+| network_analyst | k-hop counterparty graph (networkx), cycle detection, shared counterparties | `Finding[]` | 800 |
+| screening | fuzzy name match against OFAC (rapidfuzz plus transliteration), DOB and country filters; search of the synthetic news index (BM25) | `ScreeningResult {sanctions_hits[], media_hits[], adjudication}`, each hit with same-entity judgment | 600 |
+| aggregator | merge, dedupe, compute `risk_score` from evidence features | none | – |
+| decision | none | `Decision {action, typology, rationale: Claim[]}` | 700 |
+| sar_writer | none | `SarDraft {who, what, when, where, why, how, narrative: Claim[]}` | 1500 |
+| citation_check | code only (below) | `CitationReport {pass, issues[]}` | – |
+| close_memo | template filled from `Decision.rationale` | `CloseMemo {summary, claims: Claim[]}` | – |
+
+## Evidence model and Claims
+
+```python
+Evidence  { evidence_id, source: "txn"|"kyc"|"graph"|"sanctions"|"media",
+            ref: {table, ids[] | query}, value: dict, produced_by: node }
+Finding   { finding_id, statement: str, severity: low|med|high, evidence_ids[] }
+Claim     { template: str, evidence_ids[] }   # rendered to text by code
+```
+
+**The LLM never writes numbers.** A claim's `template` refers to evidence values with
+placeholders, and code renders them:
+
+```
+template: "Received {{E12.inbound_count}} deposits totalling {{E12.inbound_usd}} between
+           {{E12.first_date}} and {{E12.last_date}}, then moved {{E14.outbound_share}} out."
+```
+
+`citation_check` (pure code) fails a claim when:
+
+1. it cites no evidence, or cites an `evidence_id` that doesn't exist;
+2. a placeholder refers to evidence not in its `evidence_ids`, or to a field missing
+   from `Evidence.value`;
+3. the template contains a digit outside a placeholder.
+
+Failures go back to `sar_writer` with the list of issues. `Finding.statement` follows the
+same placeholder rule.
+
+## Risk score and auto-close
+
+`risk_score` (0–1) is computed by code in the aggregator from evidence features (for
+example: rules fired, inbound/outbound ratio, cycle present, sanctions and media hits
+judged same-entity). The formula is versioned in code and logged with each case. It is
+used for auto-close instead of a confidence reported by the LLM, which is poorly
+calibrated.
+
+## Follow-up questions (`ask`)
+
+An investigator can ask a follow-up about an open case, e.g. "show me the 3-hop path to
+account X". The `ask` node (reasoner, `max_tokens` 600) works on the case's checkpointed
+state:
+
+1. The LLM returns either an answer or one tool request (`{tool, args}`) from a fixed
+   allow-list (the analyst tools above). Python validates and runs it, adding new
+   `Evidence` to the case. At most 3 tool requests per question.
+2. The answer is `Claim[]` and goes through `citation_check`.
+3. The question, tool calls and answer are written to the audit log.
+
+`ask` never changes the decision or draft. The investigator does that in review.
+
+## State
+
+`CaseState` (TypedDict): `alert`, `intake`, `evidence: Annotated[list, add]`,
+`findings: Annotated[list, add]`, `risk_score`, `decision`, `draft`, `citation_reports`,
+`retry_count`, `human_action`, `qa_flag`, `timings`, `token_usage`.
+Checkpointer: `PostgresSaver`. `thread_id = case_id`.
+
+## Modes
+
+- **batch:** worker pulls alerts from a queue and runs the graph with batch priority.
+  Cases stop at `human_review`.
+- **interactive:** an investigator opens a case, runs it, or asks a follow-up. Uses
+  interactive priority.
+- **auto-close:** if `action=close` and `risk_score < τ`, skip `human_review`. A random
+  10% of these get `qa_flag=true` and appear in the QA queue (constitution §4).
+  τ is chosen on the `pool` split, never on `eval`.
+
+## Acceptance criteria
+
+- [ ] Graph runs end to end on the `dev` split against a local model on the Mac
+- [ ] Every output passes schema validation, and 100% of rendered claims pass `citation_check`
+- [ ] `citation_check` unit tests cover all three failure rules
+- [ ] Interrupt and resume works across process restarts (checkpoint in Postgres)
+- [ ] `ask` answers a follow-up with cited claims and writes it to the audit log
+- [ ] Prompt files follow the layout in contract §3; a unit test asserts byte-stable prefixes
+- [ ] `bench` mode writes request traces in the format of contract §6
+
+## Plan
+
+_TBD._

@@ -1,0 +1,19 @@
+version: 2
+updates:
+  - package-ecosystem: github-actions
+    directory: /
+    schedule: { interval: weekly }
+    groups:
+      actions: { patterns: ["*"] }
+  # Enable once scaffolded (spec 02, Phase B):
+  # - package-ecosystem: uv
+  #   directory: /app/agents
+  #   schedule: { interval: weekly }
+  #   groups: { minor-patch: { update-types: [minor, patch] } }
+  # - package-ecosystem: npm
+  #   directory: /app/web
+  #   schedule: { interval: weekly }
+  #   groups: { minor-patch: { update-types: [minor, patch] } }
+  # - package-ecosystem: docker
+  #   directory: /infra/docker
+  #   schedule: { interval: weekly }

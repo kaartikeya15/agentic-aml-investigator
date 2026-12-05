@@ -1,0 +1,10 @@
+data/raw/
+data/traces/
+data/*.parquet
+results/
+.env
+.venv/
+__pycache__/
+node_modules/
+.next/
+*.gguf
