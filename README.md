@@ -38,6 +38,7 @@ A spec is the source of truth. If the code needs to differ, change the spec firs
 - `specs/01-interface-contract.md`: the boundary between Part 1 and Part 2
 - `specs/02-ci-cd.md`: GitHub Actions CI, nightly smoke run, image builds, GPU pod reaper
 - Part 1
+  - `specs/part1-agents/README.md`: architecture and scope overview (start here)
   - `specs/part1-agents/10-domain-and-data.md`: datasets, synthetic data, alert generation, ground truth
   - `specs/part1-agents/11-agent-graph.md`: LangGraph nodes, state, evidence and claims, citation check, follow-up questions
   - `specs/part1-agents/12-api-and-ui.md`: FastAPI service, Next.js investigator UI, approvals

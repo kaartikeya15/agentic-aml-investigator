@@ -15,7 +15,7 @@ The graph is kept small on purpose (constitution §7).
             ┌──────────┐
  alert ───▶ │  intake  │  normalize alert, hypothesize typology          [fast]
             └────┬─────┘
-     ┌───────────┼────────────────┐        (parallel, Send API)
+     ┌───────────┼────────────────┐        (parallel edges, one step)
      ▼           ▼                ▼
  txn_analyst  network_analyst  screening
  [reasoner]   [reasoner]       [fast]

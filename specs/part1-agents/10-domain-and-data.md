@@ -17,36 +17,37 @@ public transaction dataset with synthetic layers generated on top of it.
 | Sanctions list | **OFAC SDN** (public domain) | A small set of synthetic customers get deliberate near-matches (typos, transliterations) and some exact matches |
 | Adverse media | Generated corpus | Short synthetic news items about *synthetic* entities: true hits, name-collision false hits, irrelevant items |
 
-## Week-0 data spike (before this spec is approved)
+## Week-0 data spike (done)
 
-A throwaway script (`scripts/spike_hi_small.py`) loads `HI-Small` and reports:
-
-- the date range of the transactions and the number of days covered
-- rows, accounts, laundering rate, payment formats and currencies
-- alert counts and the false-positive rate for each rule below, at default settings
-
-The results go in `docs/decisions/002-data-spike.md`, and the rule windows and thresholds
-below are updated to fit. **Rule windows must fit inside the covered date range.** If the
-dataset is too short (e.g. about 10 days), we shorten windows or switch to `HI-Medium`.
+See `docs/decisions/002-data-spike.md`. In short: HI-Small's main activity covers
+**10 days (Sep 1–10, 2022)**, followed by a tail that is mostly laundering, so we **use
+only transactions before 2022-09-11**. Laundering is 87% ACH. The rule defaults below
+come from the spike's threshold sweep.
 
 ## Alert generation (our mock transaction-monitoring system)
 
 The AMLworld data has transactions, not alerts, so we write a simple rules engine that
 produces alerts the way a bank's monitoring system would. Every threshold and window is a
-setting in `data/config/rules.yaml`. Amounts are converted to USD first.
+setting in `data/config/rules.yaml`. Amounts are converted to USD first, with rates derived
+from the dataset's own cross-currency transactions. Self-transfers are ignored.
 
-| Rule id | Rule | Default window |
-|---|---|---|
-| R1 structuring | ≥3 cash deposits just under the threshold (e.g. $8k–$10k) | 7d |
-| R2 rapid movement | ≥70% of inbound funds moved out | 48h |
-| R3 fan-in / fan-out | ≥N distinct counterparties into or out of one account | 7d |
-| R4 profile mismatch | Volume > 3× the declared expected volume, prorated to the window | 7d |
+| Rule id | Rule | Window | Spike result (Sep 1–10) |
+|---|---|---|---|
+| R1 structuring | ≥3 inbound cash deposits of $8k–$10k | 7d | ~840 alerts, FP ≈ 0.98 |
+| R2 rapid movement | ACH only: inbound ≥ $5k and outbound ≥ 70% of inbound | 3d | 4,880 alerts, FP 0.867 |
+| R3 fan-in / fan-out | ≥10 distinct counterparties in, or ≥10 out | 5d | 5,130 alerts, FP 0.933 |
+| R4 profile mismatch | Volume > 3× the declared expected volume, prorated to the window | 7d | Tuned after KYC generation |
+
+Overlapping windows for the same account and rule are merged into one alert.
 
 **Ground truth label per alert:** `true_positive` if any transaction **of the alerted
 account** inside the alert window is labeled laundering in AMLworld, otherwise
 `false_positive`. For true positives, also store `true_typology` from the pattern files
-(or `unknown` if the transaction is in no pattern). Tune the rule thresholds until the
-false-positive rate is about 85–95%, to match reality.
+(or `unknown` if the transaction is in no pattern; about a third of them). Target: the
+overall false-positive rate stays between 85% and 95% (R1–R3 together ≈ 0.91).
+
+**Coverage caveat:** R1–R3 alert on only about 15–20% of laundering accounts. Escalation
+recall in spec 13 is measured on alerted cases.
 
 ## How synthetic layers relate to the labels
 
@@ -93,7 +94,7 @@ reweighted to the real positive rate (spec 13).
 
 ## Acceptance criteria
 
-- [ ] Data spike done and recorded in `docs/decisions/002-data-spike.md`
+- [x] Data spike done and recorded in `docs/decisions/002-data-spike.md`
 - [ ] `make data` downloads AMLworld HI-Small, builds Postgres, generates KYC, sanctions
       matches, media corpus and alerts in under 30 minutes on the Mac
 - [ ] Alert false-positive rate between 85% and 95%; every alert has a label, and every

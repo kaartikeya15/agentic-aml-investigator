@@ -15,7 +15,7 @@ precision and workload reduction are reweighted to the real positive rate.
 
 | Metric | Definition | Target (initial guess) |
 |---|---|---|
-| **Escalation recall** | Share of true positives that are escalated | ≥ 0.95 (missing laundering is the expensive error) |
+| **Escalation recall** | Share of true-positive *alerts* that are escalated (the rules' own coverage of laundering is reported separately, spec 10) | ≥ 0.95 (missing laundering is the expensive error) |
 | Escalation precision | Share of escalations that are true positives (reweighted) | Report it; maximize it subject to recall |
 | **Analyst workload reduction** | Share of alerts auto-closed at τ while recall holds (reweighted) | Headline metric |
 | Typology accuracy | Predicted vs `true_typology`, true positives only | Report it |

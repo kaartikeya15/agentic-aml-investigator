@@ -6,8 +6,9 @@ Part 2 can start on the local llama.cpp endpoint before the agents are finished.
 ## Week 0 (Dec 5–7): Specs and data spike
 - [x] Fix spec gaps and simplify scope (`docs/decisions/001-simplify-scope.md`)
 - [x] Resolve open questions in spec 01
-- [ ] Data spike on HI-Small: date range, laundering rate, rule FP rates → `docs/decisions/002-data-spike.md`
-- [ ] Update spec 10 rule windows from the spike, then approve specs 00, 01, 10, 11
+- [x] Data spike on HI-Small: date range, laundering rate, rule FP rates → `docs/decisions/002-data-spike.md`
+- [x] Update spec 10 rule windows from the spike
+- [ ] Approve specs 00, 01, 10, 11
 - [ ] Review specs 12, 13, 20–23
 - [ ] Python (uv) and TypeScript (pnpm) toolchains, Docker Compose skeleton
 - [ ] Spec 02 Phase A: GitHub repo, `ci.yml`, dependabot
