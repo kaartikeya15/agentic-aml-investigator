@@ -1,6 +1,6 @@
 # Part 1 — Agent System: Architecture and Scope
 
-**Status:** draft for review
+**Status:** reviewed (2026-12-06)
 
 An overview of Part 1 in one place: what it does, how it uses LangGraph, what each node
 does, how retries are capped, and what we are optimizing. The detailed requirements live
@@ -135,6 +135,8 @@ Every tool returns `Evidence` with an `evidence_id`, a reference to its source r
 | screening | `media_search(name, k=5)` | `items[]` with `score`, `snippet`, `entity_attributes` |
 
 ## 5. Retries: every loop has a cap
+
+Summary of spec 11, Retries and failure handling (the spec is authoritative).
 
 | Layer | What fails | Cap | After the cap |
 |---|---|---|---|

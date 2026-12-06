@@ -1,6 +1,6 @@
 # 11 — Agent Graph (LangGraph, Python)
 
-**Status:** draft
+**Status:** approved (2026-12-06)
 
 ## Why
 
@@ -114,11 +114,39 @@ state:
 
 `ask` never changes the decision or draft. The investigator does that in review.
 
+## Retries and failure handling
+
+Every retry has a cap. The analysts are the only nodes that run in parallel; everything
+else runs in order.
+
+| Layer | Applies to | What fails | Cap | After the cap |
+|---|---|---|---|---|
+| Transport | All LLM nodes and `ask` | Timeout, connection error, HTTP 429/5xx | `RetryPolicy(max_attempts=3)`, exponential backoff with jitter; 60 s timeout per call | Node failure (below) |
+| Output repair | All LLM nodes and `ask` | Invalid JSON or schema; for `decision`, `ask` and analyst findings, also a citation error | 1 retry with the validation error added (contract §4) | Node failure (below) |
+| SAR rewrite | `sar_writer` ↔ `citation_check` | `citation_check` fails | 2 rewrites (3 drafts in total) | `human_review`, flagged "citations failed" with the issues |
+| Tool loop | `ask` | Keeps requesting tools | 3 tool runs per question | Answers with what it has, or says it can't |
+| Graph | Whole run | Unexpected loop | `recursion_limit=25` | Case marked `error` |
+| Case | Whole run | Too slow | 5 min (batch), 60 s (interactive) | Case marked `timeout`, queued for manual review |
+
+Code nodes (`aggregator`, `citation_check`, `close_memo`, `finalize`) don't retry: they
+are deterministic, so a failure is a bug and the case is marked `error`.
+
+**Node failure degrades the case instead of stopping it:**
+
+- `intake` fails: the alert's rule becomes the only typology hypothesis.
+- An analyst fails: the aggregator continues without it, and the decision prompt says
+  that source is missing. The case **cannot be auto-closed**.
+- `decision` fails: the case goes to `human_review` as "no recommendation".
+
+Retries and failures are counted (`schema_retries`, `citation_retries`, `node_errors`)
+for evals (spec 13) and dashboards (spec 23). LLM calls per case: typically 5 (close) or
+6 (escalate); at most 16 before transport retries.
+
 ## State
 
 `CaseState` (TypedDict): `alert`, `intake`, `evidence: Annotated[list, add]`,
 `findings: Annotated[list, add]`, `risk_score`, `decision`, `draft`, `citation_reports`,
-`retry_count`, `human_action`, `qa_flag`, `timings`, `token_usage`.
+`retry_count`, `human_action`, `qa_flag`, `node_errors`, `timings`, `token_usage`.
 Checkpointer: `PostgresSaver`. `thread_id = case_id`.
 
 ## Modes
@@ -136,6 +164,8 @@ Checkpointer: `PostgresSaver`. `thread_id = case_id`.
 - [ ] Graph runs end to end on the `dev` split against a local model on the Mac
 - [ ] Every output passes schema validation, and 100% of rendered claims pass `citation_check`
 - [ ] `citation_check` unit tests cover all three failure rules
+- [ ] Tests with a fake model server cover every cap in Retries: transport errors, invalid
+      output, failed citations, an analyst failing (no auto-close)
 - [ ] Interrupt and resume works across process restarts (checkpoint in Postgres)
 - [ ] `ask` answers a follow-up with cited claims and writes it to the audit log
 - [ ] Prompt files follow the layout in contract §3; a unit test asserts byte-stable prefixes

@@ -1,6 +1,6 @@
 # 10 — Domain and Data
 
-**Status:** draft
+**Status:** approved (2026-12-06)
 
 ## Why
 

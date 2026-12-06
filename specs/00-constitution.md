@@ -1,5 +1,7 @@
 # 00 — Constitution
 
+**Status:** approved (2026-12-06)
+
 These principles apply to every spec. Changing one requires a decision record.
 
 ## Product principles

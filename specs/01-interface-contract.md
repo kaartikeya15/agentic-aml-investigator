@@ -3,7 +3,7 @@
 This is the only coupling between the agent system and the infrastructure. Both sides
 build against this document. A breaking change needs a decision record and a version bump.
 
-**Contract version:** 0.2 (draft)
+**Contract version:** 0.2 (approved 2026-12-06)
 
 ## 1. Transport
 
