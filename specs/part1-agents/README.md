@@ -190,7 +190,8 @@ cost** without breaking those (constitution §10).
 
 ```
 app/agents/
-  pyproject.toml
+  pyproject.toml   uv project; package code lives in src/aml_agents/
+  src/aml_agents/
   config/          models.yaml, rules.yaml (from spec 10), settings
   prompts/         shared.v1.md, intake.v1.md, txn_analyst.v1.md, …
   schemas/         Pydantic models (Evidence, Finding, Claim, Decision, SarDraft, …) + exported JSON Schema
