@@ -4,13 +4,21 @@ version = "0.1.0"
 description = "AML Investigator, Part 1: agent system (specs/part1-agents)"
 readme = "README.md"
 requires-python = ">=3.12,<3.14"
-dependencies = []
+dependencies = [
+    "faker>=40.69.0",
+    "numpy>=2.5.5",
+    "polars>=2.2.0",
+    "psycopg[binary]>=3.3.9",
+    "pyyaml>=6.0.4",
+    "scikit-learn>=1.9.1",
+]
 
 [dependency-groups]
 dev = [
   "mypy>=1.13",
   "pytest>=8.3",
   "ruff>=0.8",
+  "types-pyyaml>=6.0.12.20261206",
 ]
 
 [build-system]
@@ -31,6 +39,10 @@ select = ["E", "F", "W", "I", "B", "UP", "SIM", "RUF"]
 python_version = "3.12"
 strict = true
 files = ["src", "tests"]
+
+[[tool.mypy.overrides]]
+module = ["sklearn.*"]
+ignore_missing_imports = true
 
 [tool.pytest.ini_options]
 testpaths = ["tests"]

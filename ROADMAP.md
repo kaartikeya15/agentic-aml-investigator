@@ -14,7 +14,7 @@ Part 2 can start on the local llama.cpp endpoint before the agents are finished.
 - [x] Spec 02 Phase A: GitHub repo, `ci.yml`, dependabot
 
 ## Week 1 (Dec 8–14): Data and agent core (Part 1)
-- [ ] Spec 10: `make data`, alerts with labels, synthetic layers, leakage check, frozen eval split
+- [x] Spec 10: `make data`, alerts with labels, synthetic layers, leakage check, frozen eval split
 - [ ] Spec 11: graph end to end on `dev` against local llama.cpp
 - [ ] Evidence, claims with placeholders, `citation_check`, risk score
 

@@ -22,7 +22,7 @@ precision and workload reduction are reweighted to the real positive rate.
 | **Citation validity** | Share of claims passing `citation_check` | 1.00 after retries |
 | Schema validity | First-try valid JSON rate, per node | Report per engine and config |
 | SAR quality | LLM-judge rubric (5 Ws present, factual, concise, no speculation), 1–5 | ≥ 4.0 mean; I hand-grade 30 to calibrate the judge |
-| Sanctions adjudication | Precision and recall on the seeded matches | Report it |
+| Sanctions adjudication | Precision and recall on all 511 seeded matches (33 genuine), run through `screening` alone; `eval` has only 4 genuine ones, too few to score | Report it |
 | E2E latency, tokens per alert | From traces | Feed spec 21 |
 
 **Uncertainty:** every rate is reported with a 95% confidence interval (Wilson interval

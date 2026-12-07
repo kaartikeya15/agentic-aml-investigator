@@ -1,0 +1,7 @@
+# Mock transaction-monitoring rules (spec 10). R1-R3 come from the week-0 spike.
+data_end: "2022-09-11" # exclusive; later transactions are a mostly-laundering tail
+r1_structuring: { window_days: 7, min_count: 3, low_usd: 8000, high_usd: 10000 }
+r2_rapid_movement:
+  { window_days: 3, payment_format: ACH, min_inbound_usd: 5000, min_outbound_share: 0.7 }
+r3_fan_in_out: { window_days: 5, min_counterparties: 10 }
+r4_profile_mismatch: { window_days: 7, min_ratio: 3.0, min_volume_usd: 200000, min_txns: 20 }

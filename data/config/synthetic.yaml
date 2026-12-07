@@ -1,0 +1,15 @@
+# Synthetic layers (spec 10). Each signal: probability for accounts that touch a
+# laundering transaction ("involved") and for all others ("clean").
+seed: 20261206
+signals:
+  kyc_mismatch: { involved: 0.50, clean: 0.15 }
+  sanctions_genuine: { involved: 0.05, clean: 0.00 } # individuals only
+  sanctions_near_match: { involved: 0.08, clean: 0.08 } # individuals only
+  media_true_hit: { involved: 0.25, clean: 0.03 }
+  media_collision: { involved: 0.10, clean: 0.10 }
+invented_listed_people: 600 # added to the real OFAC list; customers match only these
+media_irrelevant_items: 3000
+splits:
+  dev: { size: 50, positives: 15 }
+  eval: { size: 500, positives: 170 }
+leakage_min_auc_gap: 0.05

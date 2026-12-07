@@ -14,7 +14,7 @@ public transaction dataset with synthetic layers generated on top of it.
 |---|---|---|
 | Transactions | **IBM AMLworld** (Kaggle: "IBM Transactions for Anti Money Laundering"). Start with `HI-Small` | Synthetic, with a laundering label per transaction and pattern files (fan-in, fan-out, cycle, scatter-gather, gather-scatter, bipartite, stack) |
 | Accounts / customers | Generated (Faker plus rules) | One KYC profile per account: type (individual/business), occupation or industry, declared expected monthly volume, onboarding date, risk rating |
-| Sanctions list | **OFAC SDN** (public domain) | A small set of synthetic customers get deliberate near-matches (typos, transliterations) and some exact matches |
+| Sanctions list | **OFAC SDN** (public domain) plus invented entries | Some synthetic customers deliberately match an invented entry: exactly, or with typos and transliterations |
 | Adverse media | Generated corpus | Short synthetic news items about *synthetic* entities: true hits, name-collision false hits, irrelevant items |
 
 ## Week-0 data spike (done)
@@ -36,7 +36,7 @@ from the dataset's own cross-currency transactions. Self-transfers are ignored.
 | R1 structuring | ≥3 inbound cash deposits of $8k–$10k | 7d | ~840 alerts, FP ≈ 0.98 |
 | R2 rapid movement | ACH only: inbound ≥ $5k and outbound ≥ 70% of inbound | 3d | 4,880 alerts, FP 0.867 |
 | R3 fan-in / fan-out | ≥10 distinct counterparties in, or ≥10 out | 5d | 5,130 alerts, FP 0.933 |
-| R4 profile mismatch | Volume > 3× the declared expected volume, prorated to the window | 7d | Tuned after KYC generation |
+| R4 profile mismatch | Volume > 3× the declared expected volume, prorated to the window; ≥ $200k and ≥ 20 transactions | 7d | 4,895 alerts, FP 0.946 |
 
 Overlapping windows for the same account and rule are merged into one alert.
 
@@ -44,9 +44,9 @@ Overlapping windows for the same account and rule are merged into one alert.
 account** inside the alert window is labeled laundering in AMLworld, otherwise
 `false_positive`. For true positives, also store `true_typology` from the pattern files
 (or `unknown` if the transaction is in no pattern; about a third of them). Target: the
-overall false-positive rate stays between 85% and 95% (R1–R3 together ≈ 0.91).
+overall false-positive rate stays between 85% and 95%.
 
-**Coverage caveat:** R1–R3 alert on only about 15–20% of laundering accounts. Escalation
+**Coverage caveat:** R1–R4 alert on only 19% of laundering accounts. Escalation
 recall in spec 13 is measured on alerted cases.
 
 ## How synthetic layers relate to the labels
@@ -57,10 +57,12 @@ give the answer away (the agent learns a shortcut and the results are inflated).
 
 Rules:
 
-- Each synthetic signal is drawn with a **different probability for true and false
-  positives**, set in `data/config/synthetic.yaml`. Starting values:
+- Each synthetic signal is drawn per **account**, with a different probability for
+  accounts that touch a laundering transaction ("involved") and all others ("clean"). It
+  can't be drawn per alert, because R4's alerts themselves depend on the KYC layer.
+  Probabilities are set in `data/config/synthetic.yaml`. Starting values:
 
-| Signal | P(signal \| true positive) | P(signal \| false positive) |
+| Signal | P(signal \| involved) | P(signal \| clean) |
 |---|---|---|
 | KYC: declared volume understated, or occupation inconsistent with activity | 0.50 | 0.15 |
 | Sanctions: genuine match (exact or close, DOB and country agree) | 0.05 | 0.00 |
@@ -68,6 +70,15 @@ Rules:
 | Media: true adverse hit about this customer | 0.25 | 0.03 |
 | Media: name-collision hit about a different person | 0.10 | 0.10 |
 
+- **Country is never a risk feature.** It is drawn from the account's main currency, not
+  from the label, but involvement varies slightly by currency in AMLworld (0.6–1.6% of
+  accounts). So country and nationality are excluded from the risk score and the
+  baseline models. They are used only to tell people apart in screening.
+- **Only alerted accounts** get sanctions and media signals; nobody investigates the rest.
+  Sanctions signals apply to individuals only.
+- **No synthetic case is about a real person** (constitution §6). 600 invented people are
+  added to the real OFAC list, and customers are only ever matched to those. The real
+  entries stay as the haystack that screening has to search.
 - **Red herrings both ways:** some false positives carry a suspicious-looking signal, and
   many true positives carry none.
 - **Transactions remain the main signal.** Leakage check: a gradient-boosted model trained
@@ -79,6 +90,9 @@ Rules:
 - **Postgres:** customers, accounts, transactions, alerts, cases, evidence, audit log,
   LangGraph checkpoints.
 - **Parquet:** raw dataset snapshots in `data/raw/`, which is gitignored.
+- **Labels are kept apart.** Laundering flags, alert labels, typologies, synthetic-signal
+  flags and splits live in a separate `truth` schema. The agents connect as the role
+  `aml_agent`, which has no access to it, so no tool can leak the answer.
 - **Seeded and deterministic:** `make data` rebuilds everything from a seed.
 
 ## Datasets for runs
@@ -89,21 +103,44 @@ Rules:
 | `eval` | 500 alerts, stratified by rule, with **≥150 true positives** (positives oversampled) | Quality scoring (spec 13), frozen once created |
 | `pool` | All other alerts | Choosing τ (never on `eval`), training the baseline model, and the batch backlog in benchmarks (spec 21) |
 
+Splits are **account-disjoint**: `dev` and `eval` take at most one alert per account, and
+that account's other alerts are marked `held_out` and not used anywhere.
+
 Because `eval` oversamples positives, precision and workload reduction are reported
 reweighted to the real positive rate (spec 13).
 
 ## Acceptance criteria
 
 - [x] Data spike done and recorded in `docs/decisions/002-data-spike.md`
-- [ ] `make data` downloads AMLworld HI-Small, builds Postgres, generates KYC, sanctions
+- [x] `make data` reads AMLworld HI-Small from `data/raw/`, builds Postgres, generates KYC, sanctions
       matches, media corpus and alerts in under 30 minutes on the Mac
-- [ ] Alert false-positive rate between 85% and 95%; every alert has a label, and every
+- [x] Alert false-positive rate between 85% and 95%; every alert has a label, and every
       true positive has a typology
-- [ ] Leakage check passes (synthetic-only model clearly below transaction model)
-- [ ] Frozen `eval` split with a manifest hash committed
-- [ ] Data card in `docs/data-card.md` (sources, licences, synthetic-generation method and
+- [x] Leakage check passes (synthetic-only model clearly below transaction model)
+- [x] Frozen `eval` split with a manifest hash committed; a rebuild gives the same hash
+- [x] The `aml_agent` role cannot read the `truth` schema (tested)
+- [x] Data card in `docs/data-card.md` (sources, licences, synthetic-generation method and
       probabilities, leakage check, known biases)
 
 ## Plan
 
-_TBD: written after the data spike and approval._
+Code: `app/agents/src/aml_agents/data/`. Entry point: `python -m aml_agents.data.build`
+(`make data`). Config: `data/config/rules.yaml`, `data/config/synthetic.yaml` (with the seed).
+
+| Step | Module | Does |
+|---|---|---|
+| 1 | `transactions.py` | Read HI-Small, trim to before 2022-09-11, derive USD rates, build per-account legs |
+| 2 | `customers.py` | One KYC profile per account, sampled with a seeded generator from Faker name pools. Country follows the account's main currency. Declared volume is actual volume × noise, or understated when the KYC signal is drawn |
+| 3 | `sanctions.py` | Download and parse the OFAC SDN individuals (name, DOB, country), add invented entries. Rename the customers drawn for a genuine match or a name-only near-match |
+| 4 | `media.py` | Template-generated news: true hits, name collisions, irrelevant items |
+| 5 | `rules.py` | R1–R4, overlapping windows merged into alerts, stable ids (hash of account, rule, start) |
+| 6 | `labels.py` | Label and typology per alert |
+| 7 | `splits.py` | Account-disjoint `dev`, `eval`, `pool`; writes `data/manifests/splits.json` with a SHA-256 of the `eval` ids |
+| 8 | `leakage.py` | Cross-validated gradient-boosted models on synthetic-only and transaction-only features. Pass: synthetic-only AUC is at least 0.05 below transaction-only |
+| 9 | `db.py` | Create `public` and `truth` schemas and the `aml_agent` role; load with `COPY` |
+
+The raw AMLworld files must be in `data/raw/` (Kaggle needs a login, so `make data` doesn't
+download them; it says what to fetch if they are missing). The OFAC file is downloaded once
+and cached there. It changes over time, so its SHA-256 is recorded in the manifest.
+
+Libraries: polars, numpy, faker, pyyaml, scikit-learn, psycopg.

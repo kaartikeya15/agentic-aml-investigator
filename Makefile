@@ -1,7 +1,8 @@
 # Run from the repo root. `make help` lists targets.
 SHELL := /bin/bash
 AGENTS := app/agents
-COMPOSE := docker compose -f infra/docker/compose.yaml --env-file $(firstword $(wildcard .env) .env.example)
+ENV_FILE := $(abspath $(firstword $(wildcard .env) .env.example))
+COMPOSE := docker compose -f infra/docker/compose.yaml --env-file $(ENV_FILE)
 
 .DEFAULT_GOAL := help
 .PHONY: help setup lint fmt typecheck test check db-up db-down db-reset db-shell spike data eval
@@ -42,7 +43,7 @@ spike: ## Re-run the week-0 data spike and sweep (needs data/raw/HI-Small_*)
 	uv run scripts/spike_hi_small.py && uv run scripts/spike_sweep.py
 
 data: ## Build the database, alerts and splits (spec 10)
-	@echo "make data: not implemented yet (spec 10 plan pending)"; exit 1
+	cd $(AGENTS) && uv run --env-file $(ENV_FILE) python -m aml_agents.data.build $(ARGS)
 
 eval: ## Run the eval split (spec 13)
 	@echo "make eval: not implemented yet (spec 13)"; exit 1
