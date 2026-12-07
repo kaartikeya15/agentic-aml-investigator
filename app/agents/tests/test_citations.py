@@ -1,10 +1,11 @@
 """The citation check's failure rules (spec 11)."""
 
+import re
 from datetime import date
 
 import pytest
 
-from aml_agents.citations import check_claims
+from aml_agents.citations import check_claims, placeholders
 from aml_agents.schemas import Claim, Evidence
 
 EVIDENCE = [
@@ -67,3 +68,36 @@ def test_good_claim_is_rendered_with_formatted_values() -> None:
 )
 def test_bad_claims_are_rejected(template: str, ids: list[str], expected: str) -> None:
     assert expected in problems(template, ids)
+
+
+def test_using_evidence_in_a_template_cites_it() -> None:
+    claim = Claim(template="Got {{T1.inbound_usd}}.", evidence_ids=["K1"])
+    assert claim.evidence_ids == ["K1", "T1"]
+    assert check_claims([claim], EVIDENCE).passed
+
+
+@pytest.mark.parametrize(
+    ("template", "allowed"),
+    [
+        ("Got {{T1.inbound_usd}} via {{G2.cycles.0.route}}, quickly.", True),
+        ("No cycles were found.", True),
+        ("Got 16 payments.", False),
+        ("Got {{T1.inbound_usd}} and 5 more.", False),
+        ("Got {T1.inbound_usd}.", False),
+        ("Got \u5341\u516d payments.", False),
+    ],
+)
+def test_pattern_sent_to_the_server_rules_out_digits(
+    template: str, allowed: bool
+) -> None:
+    pattern = Claim.model_json_schema()["properties"]["template"]["pattern"]
+    assert bool(re.search(pattern, template)) is allowed
+
+
+def test_every_placeholder_shown_to_the_model_passes_the_check() -> None:
+    shown = placeholders(EVIDENCE[0])
+    assert shown["{{T1.cycles.0.first_usd}}"] == "$10.00"
+    assert "{{T1.missing}}" not in shown  # empty values can't be cited
+    claims = [Claim(template=p, evidence_ids=["T1"]) for p in shown]
+    report = check_claims(claims, EVIDENCE)
+    assert report.passed and report.rendered == list(shown.values())

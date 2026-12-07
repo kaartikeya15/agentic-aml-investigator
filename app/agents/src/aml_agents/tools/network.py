@@ -308,6 +308,7 @@ def follow_money(
             "cycle_count": len(loops),
             "cycles": [_describe(c) for c in loops[:3]],
             "longest_chain_payment_count": len(chain),
+            "chain_pattern": "unusually long" if len(chain) >= 4 else "ordinary",
             "longest_chain": _describe(chain) if chain else None,
         },
     )

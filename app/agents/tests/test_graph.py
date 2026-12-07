@@ -10,7 +10,18 @@ from aml_agents.data.common import REPO_ROOT
 from aml_agents.graph.build import build_graph
 from aml_agents.graph.nodes import Nodes
 from aml_agents.risk import RiskModel
-from tests.fakes import BAD, FINDINGS, FakeServer, FakeTools, decide, same, sar
+from tests.fakes import (
+    BAD,
+    CONFIRMED,
+    FINDINGS,
+    RULED_OUT,
+    FakeServer,
+    FakeTools,
+    decide,
+    news,
+    read,
+    sar,
+)
 
 RISK = RiskModel.load(REPO_ROOT / "data/config/risk.v1.json")
 APPROVE = {"action": "approve", "reviewer": "me"}
@@ -146,44 +157,91 @@ async def test_sar_is_rewritten_at_most_twice() -> None:
     assert state["report_text"] is None
 
 
-async def test_screening_judgments_reach_the_risk_score_and_decision() -> None:
-    tools = FakeTools(listed=1, news=("Fraud charges filed against Zed Secret",))
-    matched = {"sanctions": [same(0)], "media": [same(0)]}
-    other = {"sanctions": [same(0, "different")], "media": [same(0, "different")]}
-    hit, _ = await run(FakeServer(screening=matched), tools)
-    miss, _ = await run(FakeServer(screening=other), tools)
+async def test_screening_verdicts_reach_the_risk_score_and_decision() -> None:
+    fraud = ("Fraud charges filed against Zed Secret",)
+    reading = read(news(0))
+    hit, _ = await run(FakeServer(screening=reading), FakeTools((True,), fraud))
+    elsewhere = read(news(0, "Elsewhere"))
+    miss, _ = await run(FakeServer(screening=elsewhere), FakeTools((False,), fraud))
     assert hit["risk_score"] > miss["risk_score"]
-    outcome = next(e for e in hit["evidence"] if e["tool"] == "screening_outcome")
-    assert outcome["evidence_id"] == "S2"
-    assert outcome["value"]["adverse_news_about_customer"] is True
+    found = [
+        next(e for e in s["evidence"] if e["tool"] == "screening_outcome")
+        for s in (hit, miss)
+    ]
+    assert found[0]["evidence_id"] == "S2"
+    for key in ("sanctions_same_person", "adverse_news_about_customer"):
+        assert [f["value"][key] for f in found] == [True, False]
+
+
+@pytest.mark.parametrize("answer", [decide("close"), "nope"])
+async def test_confirmed_match_escalates_whatever_the_model_says(answer: Any) -> None:
+    fraud = ("Fraud charges filed against Zed Secret",)
+    for tools in (FakeTools(listed=(True,)), FakeTools(news=fraud)):
+        server = FakeServer(screening=read(news(0)), decision=answer)
+        state, waiting = await run(server, tools)
+        assert waiting == ("human_review",)
+        assert state["decision"]["action"] == "escalate"
+        assert state["decision"]["decided_by"] == "policy"
+        assert state["decision"]["rendered"][0].startswith("Screening confirmed")
+        assert server.calls("sar_writer") == 1
+
+
+async def test_neutral_news_does_not_force_an_escalation() -> None:
+    tools = FakeTools(news=("Zed Secret supports community fundraiser",))
+    state, _ = await run(FakeServer(screening=read(news(0))), tools)
+    assert state["decision"]["decided_by"] == "model"
+    assert state["outcome"] == "closed"
 
 
 async def test_unclear_or_incomplete_screening_blocks_auto_close() -> None:
-    unclear = {"sanctions": [same(0, "unclear")], "media": []}
-    state, waiting = await run(FakeServer(screening=unclear), FakeTools(listed=1))
-    assert (waiting, state["flags"]) == (("human_review",), ["screening unclear"])
-    server = FakeServer()  # says nothing about the one candidate
-    state, waiting = await run(server, FakeTools(listed=1))
+    fraud = ("Fraud charges filed against Zed Secret",)
+    for tools in (FakeTools(listed=(None,)), FakeTools(news=fraud)):
+        state, waiting = await run(FakeServer(screening=read(news(0, None))), tools)
+        assert (waiting, state["flags"]) == (("human_review",), ["screening unclear"])
+    server = FakeServer()  # says nothing about the one news item
+    state, waiting = await run(server, FakeTools(news=fraud))
     assert server.calls("screening") == 2
     assert waiting == ("human_review",) and "screening" in state["node_errors"]
 
 
-async def test_only_screening_and_the_sar_writer_see_who_the_customer_is() -> None:
-    server = FakeServer(
-        decision=decide("escalate"), screening={"sanctions": [same(0)], "media": []}
+async def test_sanctions_alone_need_no_model() -> None:
+    server = FakeServer()
+    await run(server, FakeTools(listed=(True, False)))
+    assert server.calls("screening") == 0
+
+
+async def test_a_city_that_is_not_in_the_item_is_asked_again() -> None:
+    invented = read(news(0, "Atlantis"))
+    server = FakeServer(screening=[invented, read(news(0))])
+    state, _ = await run(server, FakeTools(news=("Zed Secret charged with fraud",)))
+    assert server.calls("screening") == 2
+    assert state["decision"]["decided_by"] == "policy"
+
+
+async def test_report_cannot_use_news_about_someone_else() -> None:
+    tools = FakeTools(
+        news=("Zed Secret charged with fraud", "Other Zed in fraud probe")
     )
-    await run(server, FakeTools(listed=1))
+    readings = read(news(0), news(1, "Elsewhere"))
+    server = FakeServer(screening=readings, sar_writer=[sar(RULED_OUT), sar(CONFIRMED)])
+    state, _ = await run(server, tools)
+    assert "Other Zed" not in str(server.requests["sar_writer"])
+    assert server.calls("sar_writer") == 2  # the first draft was rejected
+    assert "Zed Secret charged" in state["report_text"]
+
+
+async def test_only_screening_and_the_sar_writer_see_who_the_customer_is() -> None:
+    server = FakeServer(decision=decide("escalate"), screening=read(news(0)))
+    await run(server, FakeTools(news=("Zed Secret charged with fraud",)))
     for node, requests in server.requests.items():
-        seen = "Zed Secret" in str(requests) or "Narnia" in str(requests)
+        seen = "Secret" in str(requests) or "Narnia" in str(requests)
         assert seen == (node in ("screening", "sar_writer")), node
 
 
 async def test_prompts_share_byte_identical_prefixes() -> None:
     """Contract §3: one system message for all; one case prefix per case."""
-    server = FakeServer(
-        decision=decide("escalate"), screening={"sanctions": [same(0)], "media": []}
-    )
-    await run(server, FakeTools(listed=1))
+    server = FakeServer(decision=decide("escalate"), screening=read(news(0)))
+    await run(server, FakeTools(news=("Zed Secret charged with fraud",)))
     messages = [r[0]["messages"] for r in server.requests.values()]
     assert len(messages) == 5
     assert len({m[0]["content"] for m in messages}) == 1
@@ -199,5 +257,5 @@ async def test_requests_follow_the_contract() -> None:
     wanted = {"X-Priority", "X-Agent-Node", "X-Case-Id", "X-Run-Mode", "traceparent"}
     assert all(wanted <= {k for k in wanted if k in h} for h in server.headers)
     record = server.records[-1]
-    assert record["prompts"][0].startswith("shared.v1@")
+    assert record["prompts"][0].startswith("shared.v2@")
     assert record["messages"] and record["output"]

@@ -38,12 +38,28 @@ def decide(action: str, rationale: Json = GOOD) -> Json:
     return {"rationale": [rationale], "typology": "other", "action": action}
 
 
+RULED_OUT = claim("See {{M1.items.1.headline}}.", "M1")
+CONFIRMED = claim("See {{M1.items.0.headline}}.", "M1")
+
+
 def sar(text: Json = GOOD) -> Json:
     return dict.fromkeys(SECTIONS, text)
 
 
-def same(index: int, verdict: str = "same") -> Json:
-    return {"index": index, "agrees_on": [], "differs_on": [], "verdict": verdict}
+def news(index: int, city: str | None = "Narnia City") -> Json:
+    """A reading of a news item. Narnia City is where the fake customer lives."""
+    return {
+        "index": index,
+        "city_in_item": city,
+        "age_in_item": None,
+        "activity_in_item": None,
+        "same_name": True,
+        "same_activity": False,
+    }
+
+
+def read(*items: Json) -> Json:
+    return {"items": list(items)}
 
 
 class FakeServer:
@@ -56,7 +72,7 @@ class FakeServer:
         self.answers: Json = {
             "txn_analyst": FINDINGS,
             "network_analyst": FINDINGS,
-            "screening": {"sanctions": [], "media": []},
+            "screening": {"items": []},
             "decision": decide("close"),
             "sar_writer": sar(),
             **answers,
@@ -100,7 +116,11 @@ class FakeServer:
 
 
 class FakeTools:
-    def __init__(self, listed: int = 0, news: tuple[str, ...] = ()) -> None:
+    """`listed`: whether the date of birth matches, for each sanctions candidate."""
+
+    def __init__(
+        self, listed: tuple[bool | None, ...] = (), news: tuple[str, ...] = ()
+    ) -> None:
         self.listed = listed
         self.news = news
 
@@ -117,9 +137,14 @@ class FakeTools:
         elif group == "network":
             add("graph", "follow_money", {}, {"cycle_count": 0})
         else:
-            add("identity", "identity", {}, {"name": "Zed Secret", "country": "Narnia"})
-            names = [{"listed_name": "Zed Secret"}] * self.listed
-            value = {"candidate_count": self.listed, "candidates": names}
+            who = {"name": "Zed Secret", "city": "Narnia City", "age": 40}
+            add("identity", "identity", {}, who)
+            names = [
+                {"listed_name": "Zed Secret", "dob_match": d, "country_match": True}
+                for d in self.listed
+            ]
+            value = {"candidate_count": len(names), "candidates": names}
             add("sanctions", "sanctions_match", {}, value)
-            items = [{"headline": h} for h in self.news]
+            text = "It happened in Narnia City, not in Elsewhere."
+            items = [{"headline": h, "text": text} for h in self.news]
             add("media", "media_search", {}, {"item_count": len(items), "items": items})

@@ -1,5 +1,6 @@
 """Evidence, findings and claims (spec 11)."""
 
+import re
 from typing import Any, Literal
 
 from pydantic import BaseModel, ConfigDict, Field, model_validator
@@ -30,11 +31,32 @@ class Evidence(Strict):
     value: dict[str, Any]
 
 
+PLACEHOLDER_ID = re.compile(r"\{\{\s*([A-Z]+\d+)\.")
+# Sent to the server, which then can't generate a digit outside a placeholder. Only
+# plain letters and punctuation are allowed, or a model may switch to another script's
+# numerals. Not validated here: the citation check does that, with clearer messages.
+TEMPLATE_PATTERN = (
+    r"^([A-Za-z ,.;:'()/&-]|\{\{[A-Z][0-9]{1,2}(\.[a-z_]+|\.[0-9]{1,2}){1,4}\}\})+$"
+)
+
+
 class Claim(Strict):
     """A sentence whose numbers are placeholders such as {{T1.inbound_usd}}."""
 
-    template: str
+    template: str = Field(json_schema_extra={"pattern": TEMPLATE_PATTERN})
     evidence_ids: list[str] = Field(min_length=1)
+
+    @model_validator(mode="before")
+    @classmethod
+    def _placeholders_are_citations(cls, data: Any) -> Any:
+        """Evidence used in the template counts as cited, listed or not."""
+        if not isinstance(data, dict):
+            return data
+        ids, template = data.get("evidence_ids"), data.get("template")
+        if not isinstance(ids, list) or not isinstance(template, str):
+            return data
+        used = PLACEHOLDER_ID.findall(template)
+        return {**data, "evidence_ids": list(dict.fromkeys([*ids, *used]))}
 
 
 class Finding(Claim):
@@ -73,28 +95,26 @@ Verdict = Literal["same", "different", "unclear"]
 
 
 class AnalystReport(Strict):
-    findings: list[Finding] = Field(min_length=1, max_length=4)
+    findings: list[Finding] = Field(min_length=1, max_length=3)
 
 
-class MatchVerdict(Strict):
-    """Is a sanctions candidate or news item about our customer?
-
-    The details are compared field by field first, so the verdict follows from them.
-    """
+class NewsReading(Strict):
+    """What one news item says about its subject. Code compares it with the customer."""
 
     index: int = Field(ge=0)
-    agrees_on: list[Literal["dob", "age", "country", "city", "occupation_or_industry"]]
-    differs_on: list[Literal["dob", "age", "country", "city", "occupation_or_industry"]]
-    verdict: Verdict
+    city_in_item: str | None
+    age_in_item: int | None
+    activity_in_item: str | None
+    same_name: bool
+    same_activity: bool
 
 
 class ScreeningResult(Strict):
-    sanctions: list[MatchVerdict]
-    media: list[MatchVerdict]
+    items: list[NewsReading]
 
 
 class Decision(Strict):
-    rationale: list[Claim] = Field(min_length=1, max_length=5)
+    rationale: list[Claim] = Field(min_length=1, max_length=4)
     typology: Typology
     action: Literal["close", "escalate"]
 

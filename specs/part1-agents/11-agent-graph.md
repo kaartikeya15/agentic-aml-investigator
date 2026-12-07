@@ -48,6 +48,14 @@ The graph is kept small on purpose (constitution §7).
 The decision rationale is checked the same way, inside its node. Claims that still fail
 after the repair are dropped, and the case is flagged so it can't be auto-closed.
 
+**Policy rule:** a confirmed sanctions match, or confirmed adverse news about the customer,
+always escalates, whatever `decision` recommends. Code applies it, and the case records
+both the model's action and `decided_by: policy`.
+
+**Who decides what:** code owns the safety-critical parts (the policy rule, and the risk
+score that limits auto-close). The LLM reads news, explains the evidence and drafts the
+report. A case is auto-closed only when the model says close *and* the risk score is low.
+
 **Who sees the customer's identity:** name, date of birth, nationality, country and city
 go only to `screening` and `sar_writer`. The analysts and `decision` never see them.
 `decision` gets a summary of the screening verdicts instead, and doesn't see the risk
@@ -63,7 +71,7 @@ interprets the tool output and emits `Finding`s.
 | intake | alert lookup, window totals, KYC profile. Typology hypotheses come from the rule that fired | none (code) | – |
 | txn_analyst | windowed aggregates, velocity, round-amount ratio, in/out ratio, cash share, KYC profile lookup, expected-vs-actual volume | `Finding[]` | 800 |
 | network_analyst | 2-hop counterparty graph, following the money (loops and chains of similar payments), shared destinations and origins | `Finding[]` | 800 |
-| screening | fuzzy name match against OFAC (rapidfuzz plus transliteration), DOB and country comparison; fuzzy name search of the synthetic news | `ScreeningResult {sanctions[], media[]}`: per hit, what agrees, what differs, and same / different / unclear | 900 |
+| screening | fuzzy name match against OFAC (rapidfuzz plus transliteration), DOB and country comparison; fuzzy name search of the synthetic news | `ScreeningResult {items[]}`: what each news item says (city, age, activity) and whether name and activity match. Code compares it with the customer and gives the verdict: same / different / unclear. Sanctions verdicts are code only (date of birth, nationality) | 900 |
 | aggregator | merge, dedupe, compute `risk_score` from evidence features | none | – |
 | decision | none | `Decision {rationale: Claim[], typology, action}` | 900 |
 | sar_writer | none | `SarDraft {who, what, when, where, why, how}`, one claim each; read in order they are the narrative | 1500 |
@@ -90,8 +98,8 @@ template: "Received {{E12.inbound_count}} deposits totalling {{E12.inbound_usd}}
 `citation_check` (pure code) fails a claim when:
 
 1. it cites no evidence, or cites an `evidence_id` that doesn't exist;
-2. a placeholder refers to evidence not in its `evidence_ids`, or to a field missing
-   from `Evidence.value`;
+2. a placeholder refers to evidence that doesn't exist, or to a field that is missing or
+   empty (using a placeholder counts as citing it, listed or not);
 3. the template contains a digit or a number word ("twelve", "half") outside a
    placeholder, or a malformed placeholder.
 
@@ -149,7 +157,7 @@ are deterministic, so a failure is a bug and the case is marked `error`.
   that source is missing. The case **cannot be auto-closed**.
 - An analyst's findings that still break the citation rules after the repair are dropped.
   If none are left, the analyst has failed.
-- `screening` makes no LLM call when nothing matched. An "unclear" verdict blocks
+- `screening` makes no LLM call when there is no news to read. An "unclear" verdict blocks
   auto-close.
 - `decision` fails: the case goes to `human_review` as "no recommendation".
 
@@ -217,6 +225,19 @@ still open when the alert fires.
 | `runner.py` | Start, time budget, resume after review |
 | `dev_run.py` | `make dev`: the `dev` alerts against a local model |
 | `tests/fakes.py` | Fake model server and tools, so CI needs neither a model nor a database |
+
+**What the first `dev` run changed** (Qwen3.5-9B, 50 alerts, prompts v1: 8 of 15 true
+positives caught, 23 of 35 false positives closed):
+
+- The model closed 5 cases despite confirmed adverse news → the policy rule.
+- It copied numbers out of the evidence and the prompt → evidence is listed by
+  placeholder, code puts thresholds into words (`relay_pattern`, `volume_pattern`), and the
+  schema's `pattern` stops the server generating digits outside placeholders.
+- It compared real numbers wrongly → the raw declared volume is no longer shown.
+- It confused near-identical news items → it only reads them, and code compares. On
+  customers outside `dev`: all 511 planted sanctions matches and 65 of 66 news items right.
+- A report cited news that screening had ruled out → the writer and `citation_check` only
+  see confirmed matches.
 
 **Step 3, `ask`.** _Week 2, with the API._
 

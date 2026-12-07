@@ -48,10 +48,10 @@ data: ## Build the database, alerts and splits (spec 10)
 risk: ## Refit the risk score on the pool split (spec 11)
 	cd $(AGENTS) && uv run --env-file $(ENV_FILE) python -m aml_agents.risk_fit $(ARGS)
 
-models: ## Download the pinned local models (about 13 GB)
+models: ## Download the pinned local model (about 6 GB)
 	uv run scripts/get_models.py
 
-llm: ## Serve a local model on port 8080: make llm MODEL=gemma-4-12b
+llm: ## Serve the local model on port 8080 (about 7 GB of RAM)
 	uv run scripts/serve_llm.py $(MODEL)
 
 dev: ## Run the 50 dev alerts through the graph: make dev NAME=qwen3.5-9b

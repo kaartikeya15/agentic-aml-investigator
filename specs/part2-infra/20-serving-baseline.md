@@ -26,6 +26,9 @@ Check licences and the latest releases when we start, and pin exact checkpoints
 | local | M3 Pro, 36 GB | llama.cpp server (GGUF Q4/Q5) or MLX | Agent development, no performance claims |
 | bench | 1× H100 80GB (or L40S 48GB) | vLLM | Baseline and all experiments |
 
+Local model: Qwen3.5-9B (Q4_K_M, Apache 2.0), about 7 GB of RAM with the prompt cache
+capped (`make llm`). It is for development only, so it isn't chosen by benchmark.
+
 Provider: RunPod or Modal (hourly). Decide by price and availability when we start.
 
 On the bench pod, Part 1 (Postgres, api, worker) runs next to the engine with Docker

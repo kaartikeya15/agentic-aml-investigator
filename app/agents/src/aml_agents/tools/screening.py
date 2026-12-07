@@ -1,6 +1,7 @@
 """Sanctions and adverse-media tools for `screening`.
 
-They only find candidates. Whether a candidate is the same person is the LLM's judgment.
+The tools find candidates. For news, the LLM then reads what each item says, and the
+verdict functions here compare it with the customer.
 """
 
 import unicodedata
@@ -9,7 +10,7 @@ from typing import Any
 
 from rapidfuzz import fuzz, process
 
-from aml_agents.schemas import Evidence
+from aml_agents.schemas import Evidence, NewsReading, Verdict
 from aml_agents.tools.base import Alert, Connection, EvidenceLog
 
 SANCTIONS_CUTOFF = 88
@@ -132,6 +133,33 @@ def media_search(
             ],
         },
     )
+
+
+def sanctions_verdict(candidate: dict[str, Any]) -> Verdict:
+    """Date of birth and nationality decide; a similar name alone never does."""
+    if candidate["dob_match"] is False:
+        return "different"
+    if candidate["dob_match"] and candidate["country_match"]:
+        return "same"
+    return "unclear"
+
+
+def news_verdict(who: dict[str, Any], item: NewsReading) -> Verdict:
+    """Compare what the item says with the customer's record.
+
+    Any difference rules the item out. Without a city there is too little to go on.
+    """
+    city = None
+    if item.city_in_item:
+        city = normalize(item.city_in_item) == normalize(who["city"])
+    age = None
+    if item.age_in_item is not None and who["age"] is not None:
+        # News can be a few years old, and a customer is never younger than in it.
+        age = -1 <= who["age"] - item.age_in_item <= 4
+    activity = item.same_activity if item.activity_in_item else None
+    if not item.same_name or False in (city, age, activity):
+        return "different"
+    return "same" if city else "unclear"
 
 
 def run_all(

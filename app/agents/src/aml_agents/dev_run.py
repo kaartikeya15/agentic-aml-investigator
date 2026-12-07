@@ -91,6 +91,8 @@ async def run_one(runner: Runner, alert_id: str) -> Json:
         "alert_id": alert_id,
         "case_id": case_id,
         "action": decision.get("action"),
+        "model_action": decision.get("model_action"),
+        "decided_by": decision.get("decided_by"),
         "typology": decision.get("typology"),
         "rationale": decision.get("rendered"),
         "report_text": s.get("report_text"),
@@ -107,11 +109,13 @@ async def main() -> None:
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("name", help="label for this run, such as the model's name")
     parser.add_argument("--limit", type=int)
+    parser.add_argument("--only", nargs="*", help="run just these dev alert ids")
     parser.add_argument("--concurrency", type=int, default=1)
     args = parser.parse_args()
 
     manifest = json.loads((REPO_ROOT / "data/manifests/splits.json").read_text())
-    ids: list[str] = manifest["dev"][: args.limit]
+    ids: list[str] = [i for i in manifest["dev"] if not args.only or i in args.only]
+    ids = ids[: args.limit]
     gate = asyncio.Semaphore(args.concurrency)
     started = time.perf_counter()
     async with open_runner() as runner:

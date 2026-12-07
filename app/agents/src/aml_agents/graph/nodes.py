@@ -7,7 +7,7 @@ from typing import Any, Literal, Protocol
 
 from langgraph.types import interrupt
 
-from aml_agents.citations import check_claims
+from aml_agents.citations import check_claims, placeholders
 from aml_agents.graph.state import CaseState, Json
 from aml_agents.llm import LLM, CallContext, LLMFailure, build_messages
 from aml_agents.risk import RiskModel, risk_features
@@ -16,12 +16,17 @@ from aml_agents.schemas import (
     Claim,
     Decision,
     Evidence,
-    MatchVerdict,
+    NewsReading,
     Review,
     SarDraft,
     ScreeningResult,
 )
 from aml_agents.tools.base import EvidenceLog
+from aml_agents.tools.screening import (
+    news_verdict,
+    normalize,
+    sanctions_verdict,
+)
 
 MAX_REWRITES = 2
 RULE_TYPOLOGIES = {
@@ -53,16 +58,35 @@ def evidence_of(state: CaseState, *sources: str) -> list[Evidence]:
     return sorted(kept, key=lambda e: (e.source, int(e.evidence_id[1:])))
 
 
-def shown(evidence: Sequence[Evidence]) -> list[Json]:
-    """What the model sees of evidence. `ref` is for auditors."""
+def citable(evidence: Sequence[Evidence]) -> list[Json]:
+    """Evidence for nodes that write claims: values listed by their placeholder."""
     return [
-        {
-            "id": e.evidence_id,
-            "tool": e.tool,
-            "value": e.model_dump(mode="json")["value"],
-        }
+        {"id": e.evidence_id, "tool": e.tool, "values": placeholders(e)}
         for e in evidence
     ]
+
+
+def confirmed_only(evidence: Sequence[Evidence]) -> list[Evidence]:
+    """Evidence without the matches that screening didn't confirm.
+
+    A report must not cite news or a sanctions entry about someone else. Positions are
+    kept, so placeholders still point at the same items.
+    """
+    outcome = next((e for e in evidence if e.tool == "screening_outcome"), None)
+    verdicts = outcome.ref["verdicts"] if outcome else {"sanctions": [], "media": []}
+    lists = {
+        "sanctions_match": ("candidates", verdicts["sanctions"]),
+        "media_search": ("items", verdicts["media"]),
+    }
+    kept = []
+    for e in evidence:
+        if e.tool in lists:
+            key, judged = lists[e.tool]
+            same = {v["index"] for v in judged if v["verdict"] == "same"}
+            found = [x if i in same else None for i, x in enumerate(e.value[key])]
+            e = e.model_copy(update={"value": {key: found}})
+        kept.append(e)
+    return kept
 
 
 def case_bundle(state: CaseState) -> Json:
@@ -70,7 +94,7 @@ def case_bundle(state: CaseState) -> Json:
     facts = [
         e for e in evidence_of(state) if e.tool in ("window_aggregates", "kyc_profile")
     ]
-    return {"alert": state["alert"], "evidence": shown(facts)}
+    return {"alert": state["alert"], "evidence": citable(facts)}
 
 
 def context(state: CaseState) -> CallContext:
@@ -122,7 +146,7 @@ class Nodes:
                     node,
                     case_bundle(state),
                     {
-                        "evidence": shown(new),
+                        "evidence": citable(new),
                         "typology_hypotheses": state["typology_hypotheses"],
                     },
                 ),
@@ -147,32 +171,47 @@ class Nodes:
         return await self._analyst(state, "network_analyst", "network", 800)
 
     async def screening(self, state: CaseState) -> Update:
+        """Sanctions are decided by code. The LLM reads news; code compares it."""
         new = await self._gather(state, "screening")
         by_tool = {e.tool: e.value for e in new}
-        n_listed = by_tool["sanctions_match"]["candidate_count"]
-        n_media = by_tool["media_search"]["item_count"]
+        who = by_tool["identity"]
+        listed = [
+            {"index": i, "verdict": sanctions_verdict(c)}
+            for i, c in enumerate(by_tool["sanctions_match"]["candidates"])
+        ]
+        items = by_tool["media_search"]["items"]
 
         def complete(r: ScreeningResult) -> list[str]:
+            if sorted(x.index for x in r.items) != list(range(len(items))):
+                return [f"items needs one entry for each index, 0 to {len(items) - 1}"]
             return [
-                f"{name} needs exactly one entry for each index from 0 to {n - 1}"
-                if n
-                else f"{name} must be an empty list"
-                for name, found, n in (
-                    ("sanctions", r.sanctions, n_listed),
-                    ("media", r.media, n_media),
-                )
-                if sorted(v.index for v in found) != list(range(n))
+                f"item {x.index}: {x.city_in_item} is not a city in that item's text"
+                for x in r.items
+                if x.city_in_item
+                and normalize(x.city_in_item) not in normalize(items[x.index]["text"])
             ]
 
-        result = ScreeningResult(sanctions=[], media=[])
-        if n_listed or n_media:
+        readings: list[NewsReading] = []
+        if items:
             try:
                 result, problems = await self.llm.call(
                     context(state),
                     "screening",
                     "fast",
                     build_messages(
-                        "screening", case_bundle(state), {"evidence": shown(new)}
+                        "screening",
+                        case_bundle(state),
+                        {
+                            "customer": who,
+                            "items": [
+                                {
+                                    "index": i,
+                                    "headline": x["headline"],
+                                    "text": x["text"],
+                                }
+                                for i, x in enumerate(items)
+                            ],
+                        },
                     ),
                     ScreeningResult,
                     900,
@@ -183,33 +222,32 @@ class Nodes:
             if problems:
                 errors = {"screening": "; ".join(problems)}
                 return {"evidence": dump(new), "node_errors": errors}
+            readings = sorted(result.items, key=lambda x: x.index)
+        news = [{**x.model_dump(), "verdict": news_verdict(who, x)} for x in readings]
 
-        def count(found: list[MatchVerdict], verdict: str) -> int:
-            return sum(v.verdict == verdict for v in found)
+        def count(judged: list[Json], verdict: str) -> int:
+            return sum(v["verdict"] == verdict for v in judged)
 
         # The decision sees this summary instead of names, countries and news text.
-        about_customer = [
-            by_tool["media_search"]["items"][v.index]["headline"]
-            for v in result.media
-            if v.verdict == "same"
-        ]
-        adverse = [h for h in about_customer if is_adverse(h)]
+        confirmed = [items[v["index"]] for v in news if v["verdict"] == "same"]
+        unclear = count(listed, "unclear") + count(news, "unclear")
         log = EvidenceLog(list(new))
         outcome = log.add(
             "sanctions",
             "screening_outcome",
-            {"verdicts": result.model_dump()},
+            {"verdicts": {"sanctions": listed, "media": news}},
             {
-                "sanctions_candidate_count": n_listed,
-                "sanctions_same_person": count(result.sanctions, "same") > 0,
-                "sanctions_unclear_count": count(result.sanctions, "unclear"),
-                "news_item_count": n_media,
-                "news_about_customer_count": len(about_customer),
-                "adverse_news_about_customer": bool(adverse),
-                "news_unclear_count": count(result.media, "unclear"),
+                "sanctions_candidate_count": len(listed),
+                "sanctions_same_person": count(listed, "same") > 0,
+                "sanctions_unclear_count": count(listed, "unclear"),
+                "news_item_count": len(items),
+                "news_about_customer_count": len(confirmed),
+                "adverse_news_about_customer": any(
+                    is_adverse(x["headline"]) for x in confirmed
+                ),
+                "news_unclear_count": count(news, "unclear"),
             },
         )
-        unclear = count(result.sanctions, "unclear") + count(result.media, "unclear")
         return {
             "evidence": dump([*new, outcome]),
             "flags": ["screening unclear"] if unclear else [],
@@ -236,6 +274,7 @@ class Nodes:
             for e in evidence_of(state, "txn", "kyc", "graph", "sanctions")
             if e.tool != "sanctions_match"
         ]
+        forced = must_escalate(seen)
         in_bundle = {e["id"] for e in case_bundle(state)["evidence"]}
         findings = sorted(state.get("findings", []), key=lambda f: f["node"])
         try:
@@ -247,7 +286,7 @@ class Nodes:
                     "decision",
                     case_bundle(state),
                     {
-                        "evidence": shown(
+                        "evidence": citable(
                             [e for e in seen if e.evidence_id not in in_bundle]
                         ),
                         "findings": findings,
@@ -259,21 +298,24 @@ class Nodes:
                 lambda d: citation_problems(d.rationale, seen),
             )
         except LLMFailure as error:
-            return {
-                "decision": None,
-                "node_errors": {"decision": str(error)},
-                "flags": ["no recommendation"],
-            }
-        kept = [c for c in decision.rationale if not citation_problems([c], seen)]
-        return {
-            "decision": {
-                "action": decision.action,
-                "typology": decision.typology,
-                "rationale": [c.model_dump() for c in kept],
-                "rendered": check_claims(kept, seen).rendered,
-            },
-            "flags": ["decision citations failed"] if problems else [],
+            decision, problems = None, []
+            update: Update = {"node_errors": {"decision": str(error)}}
+            if not forced:
+                return {**update, "decision": None, "flags": ["no recommendation"]}
+        else:
+            update = {"flags": ["decision citations failed"] if problems else []}
+        written = decision.rationale if decision else []
+        claims = [*forced, *(c for c in written if not citation_problems([c], seen))]
+        model_action = decision.action if decision else None
+        update["decision"] = {
+            "action": "escalate" if forced else model_action,
+            "decided_by": "policy" if forced else "model",
+            "model_action": model_action,
+            "typology": decision.typology if decision else "other",
+            "rationale": [c.model_dump() for c in claims],
+            "rendered": check_claims(claims, seen).rendered,
         }
+        return update
 
     async def close_memo(self, state: CaseState) -> Update:
         """Code only: the memo is the decision's checked rationale."""
@@ -292,9 +334,15 @@ class Nodes:
         assert decision is not None
         in_bundle = {e["id"] for e in case_bundle(state)["evidence"]}
         node_input: Json = {
-            "decision": {k: decision[k] for k in ("typology", "rationale")},
-            "evidence": shown(
-                [e for e in evidence_of(state) if e.evidence_id not in in_bundle]
+            "decision": {
+                k: decision[k] for k in ("typology", "rationale", "decided_by")
+            },
+            "evidence": citable(
+                [
+                    e
+                    for e in confirmed_only(evidence_of(state))
+                    if e.evidence_id not in in_bundle
+                ]
             ),
         }
         reports = state.get("citation_reports", [])
@@ -323,7 +371,7 @@ class Nodes:
 
     async def citation_check(self, state: CaseState) -> Update:
         draft = SarDraft(**(state["draft"] or {}))
-        report = check_claims(draft.claims(), evidence_of(state))
+        report = check_claims(draft.claims(), confirmed_only(evidence_of(state)))
         sections = list(SarDraft.model_fields)
         issues = [
             {
@@ -372,6 +420,21 @@ ADVERSE_WORDS = ("laundering", "fraud", "evasion", "charged", "investigation", "
 
 def is_adverse(headline: str) -> bool:
     return any(word in headline.lower() for word in ADVERSE_WORDS)
+
+
+def must_escalate(evidence: Sequence[Evidence]) -> list[Claim]:
+    """Bank policy, not a judgment: a confirmed match always goes to a person."""
+    claims = []
+    for e in evidence:
+        if e.tool != "screening_outcome":
+            continue
+        if e.value["sanctions_same_person"]:
+            text = "Screening confirmed that the customer is on the sanctions list."
+            claims.append(Claim(template=text, evidence_ids=[e.evidence_id]))
+        if e.value["adverse_news_about_customer"]:
+            text = "Screening confirmed that adverse news is about this customer."
+            claims.append(Claim(template=text, evidence_ids=[e.evidence_id]))
+    return claims
 
 
 def sampled(case_id: str, share: float) -> bool:

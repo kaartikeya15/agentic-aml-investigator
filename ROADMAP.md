@@ -15,7 +15,7 @@ Part 2 can start on the local llama.cpp endpoint before the agents are finished.
 
 ## Week 1 (Dec 8–14): Data and agent core (Part 1)
 - [x] Spec 10: `make data`, alerts with labels, synthetic layers, leakage check, frozen eval split
-- [ ] Spec 11: graph end to end on `dev` against local llama.cpp
+- [x] Spec 11: graph end to end on `dev` against local llama.cpp
 - [x] Evidence, claims with placeholders, `citation_check`, analyst tools, risk score
 
 ## Week 2 (Dec 15–21): Product and evals (Part 1) · Baseline (Part 2)

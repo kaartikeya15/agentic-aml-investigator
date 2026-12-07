@@ -7,6 +7,7 @@ import pytest
 
 from aml_agents.data.common import REPO_ROOT
 from aml_agents.risk import RiskModel, risk_features
+from aml_agents.schemas import NewsReading
 from aml_agents.tools.base import EvidenceLog
 from aml_agents.tools.network import (
     Neighbourhood,
@@ -18,10 +19,12 @@ from aml_agents.tools.network import (
 from aml_agents.tools.screening import (
     ScreeningIndex,
     media_search,
+    news_verdict,
     normalize,
     sanctions_match,
+    sanctions_verdict,
 )
-from aml_agents.tools.txn import hold_hours
+from aml_agents.tools.txn import hold_hours, relay_pattern, volume_pattern
 
 T0 = datetime(2022, 9, 1)
 
@@ -133,3 +136,53 @@ def test_risk_model_matches_code_and_reacts_to_evidence() -> None:
     assert not {"country", "nationality", "age"} & model.weights.keys()
     with pytest.raises(ValueError, match="version"):
         model.score({"log_volume": 1.0})
+
+
+def test_patterns_put_thresholds_into_words() -> None:
+    assert "relay account" in relay_pattern(100, 90)
+    assert "stayed" in relay_pattern(100, 10)
+    assert "not just relayed" in relay_pattern(100, 5000)
+    assert "only came in" in relay_pattern(100, 0)
+    assert "common" in volume_pattern(2.5)
+    assert volume_pattern(40).startswith("far above")
+
+
+@pytest.mark.parametrize(
+    ("dob", "country", "verdict"),
+    [
+        (True, True, "same"),
+        (False, True, "different"),
+        (True, False, "unclear"),
+        (None, True, "unclear"),
+    ],
+)
+def test_sanctions_verdict(dob: bool | None, country: bool, verdict: str) -> None:
+    candidate = {"dob_match": dob, "country_match": country}
+    assert sanctions_verdict(candidate) == verdict
+
+
+@pytest.mark.parametrize(
+    ("changes", "verdict"),
+    [
+        ({}, "same"),
+        ({"city_in_item": "Paris"}, "different"),
+        ({"age_in_item": 37}, "same"),  # an article from three years ago
+        ({"age_in_item": 55}, "different"),
+        ({"same_activity": False}, "different"),
+        ({"activity_in_item": None, "same_activity": False}, "same"),
+        ({"same_name": False}, "different"),
+        ({"city_in_item": None}, "unclear"),
+    ],
+)
+def test_news_verdict(changes: dict[str, Any], verdict: str) -> None:
+    reading = {
+        "index": 0,
+        "city_in_item": "new york",
+        "age_in_item": 40,
+        "activity_in_item": "lawyer",
+        "same_name": True,
+        "same_activity": True,
+        **changes,
+    }
+    who = {"city": "New York", "age": 40}
+    assert news_verdict(who, NewsReading(**reading)) == verdict

@@ -56,6 +56,8 @@ def window_aggregates(conn: Connection, alert: Alert, log: EvidenceLog) -> Evide
         FROM legs""",
         alert.params,
     )
+    value["alert_start_date"] = alert.window_start.date()
+    value["alert_end_date"] = alert.window_end.date()
     return log.add("txn", "window_aggregates", _ref(alert), value)
 
 
@@ -107,6 +109,33 @@ def hold_hours(legs: Iterable[tuple[datetime, float, bool]]) -> float | None:
     return round(median(held), 1) if held else None
 
 
+def relay_pattern(inbound: float, outbound: float) -> str:
+    """Words for how ACH money in compares with ACH money out."""
+    if not inbound and not outbound:
+        return "no ACH payments"
+    if not inbound:
+        return "ACH money only went out"
+    if not outbound:
+        return "ACH money only came in"
+    if outbound > 1.3 * inbound:
+        return "more ACH money went out than came in, so it was not just relayed"
+    if outbound >= 0.7 * inbound:
+        return "about as much ACH money went out as came in, as in a relay account"
+    return "most ACH money stayed in the account"
+
+
+def volume_pattern(ratio: float | None) -> str:
+    if ratio is None:
+        return "nothing declared to compare with"
+    if ratio <= 1.5:
+        return "in line with the declared volume"
+    if ratio <= 3:
+        return "somewhat above the declared volume, as is common"
+    if ratio <= 10:
+        return "well above the declared volume"
+    return "far above the declared volume"
+
+
 def pass_through(conn: Connection, alert: Alert, log: EvidenceLog) -> Evidence:
     """How much ACH money left again, and how quickly (rule R2 looks at ACH)."""
     rows = conn.execute(
@@ -118,6 +147,7 @@ def pass_through(conn: Connection, alert: Alert, log: EvidenceLog) -> Evidence:
     ).fetchall()
     inbound = sum(r["usd"] for r in rows if r["inbound"])
     outbound = sum(r["usd"] for r in rows if not r["inbound"])
+    share = _share(outbound, inbound)
     return log.add(
         "txn",
         "pass_through",
@@ -125,7 +155,9 @@ def pass_through(conn: Connection, alert: Alert, log: EvidenceLog) -> Evidence:
         {
             "ach_inbound_usd": round(inbound, 2),
             "ach_outbound_usd": round(outbound, 2),
-            "ach_outbound_to_inbound_share": _share(outbound, inbound),
+            # Far above 1 it says nothing about relaying, and reads like an error.
+            "ach_outbound_to_inbound_share": share if share and share <= 2 else None,
+            "relay_pattern": relay_pattern(inbound, outbound),
             "median_hold_hours": hold_hours(
                 (r["ts"], r["usd"], r["inbound"]) for r in rows
             ),
@@ -150,12 +182,15 @@ def round_amounts(conn: Connection, alert: Alert, log: EvidenceLog) -> Evidence:
 
 
 def kyc_profile(conn: Connection, alert: Alert, log: EvidenceLog) -> Evidence:
-    """What the customer does. Who they are is left to `screening.identity`."""
+    """What the customer does. Who they are is left to `screening.identity`.
+
+    The declared volume is only reported by `expected_vs_actual`, already scaled to the
+    window. Shown raw, models compare it with the wrong totals.
+    """
     row = _one(
         conn,
         """
         SELECT customer_id, customer_type, occupation_or_industry,
-          declared_monthly_usd::float AS declared_monthly_usd,
           onboarded AS onboarded_date, risk_rating
         FROM customers JOIN accounts USING (customer_id)
         WHERE account_id = %(account)s""",
@@ -179,16 +214,17 @@ def expected_vs_actual(conn: Connection, alert: Alert, log: EvidenceLog) -> Evid
     )
     days = (alert.window_end - alert.window_start).days
     expected = round(row["declared"] * days / 30, 2)
+    ratio = _share(row["actual_usd"], expected)
     return log.add(
         "kyc",
         "expected_vs_actual",
         _ref(alert, "transactions, customers"),
         {
             "window_days": days,
-            "declared_monthly_usd": row["declared"],
-            "expected_usd": expected,
+            "expected_in_window_usd": expected,
             "actual_usd": row["actual_usd"],
-            "actual_to_expected_ratio": _share(row["actual_usd"], expected),
+            "actual_to_expected_ratio": ratio,
+            "volume_pattern": volume_pattern(ratio),
         },
     )
 

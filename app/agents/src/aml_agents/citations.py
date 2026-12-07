@@ -59,9 +59,31 @@ def format_value(field: str, value: Any) -> str:
         if field.endswith("_share"):
             return f"{value:.0%}"
         if field.endswith("_ratio"):
-            return f"{value:,.1f}x"
+            return f"{value:,.1f}"
         return f"{value:,}" if isinstance(value, int) else f"{value:,.1f}"
     return str(value)
+
+
+def placeholders(evidence: Evidence) -> dict[str, str]:
+    """Every value a claim can use, keyed by its placeholder, as it will be rendered.
+
+    Empty values are left out, so the model can't refer to them.
+    """
+    found: dict[str, str] = {}
+
+    def walk(path: str, value: Any) -> None:
+        if isinstance(value, dict):
+            for key, inner in value.items():
+                walk(f"{path}.{key}", inner)
+        elif isinstance(value, list):
+            for i, inner in enumerate(value):
+                walk(f"{path}.{i}", inner)
+        elif value is not None:
+            name = path.rsplit(".", 1)[-1]
+            found["{{" + path + "}}"] = format_value(name, value)
+
+    walk(evidence.evidence_id, evidence.value)
+    return found
 
 
 def check_claim(claim: Claim, evidence: dict[str, Evidence]) -> tuple[list[str], str]:
