@@ -63,6 +63,8 @@ so 0.660 is the most a perfect KYC and screening analyst could get from them.
   true-positive alert. Recall in spec 13 is recall on alerts, not on all laundering.
 - **Rules were tuned using the labels**, including R2's restriction to ACH. The tuning
   used all alerts, before the splits existed, so alert-level precision is optimistic.
+- **The money-following tool's limits** (amounts, days) were set after looking at the
+  labelled cycles, so it suits this simulator better than it would real data.
 - **An alert counts as a true positive if any transaction in its window is laundering**,
   even when that transaction isn't what triggered the rule.
 - **Country follows currency**, and involvement varies by currency (0.6–1.6% of

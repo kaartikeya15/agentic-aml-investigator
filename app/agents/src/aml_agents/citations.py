@@ -1,0 +1,113 @@
+"""Citation check: every claim cites real evidence and code writes every number.
+
+Pure code (spec 11). `check_claims` reports problems in words the writer model can act
+on, and renders the claims that pass.
+"""
+
+import re
+from collections.abc import Iterable, Sequence
+from datetime import date, datetime
+from typing import Any
+
+from aml_agents.schemas import CitationIssue, CitationReport, Claim, Evidence
+
+PLACEHOLDER = re.compile(r"\{\{\s*([A-Z]+\d+)\.(\w+(?:\.\w+)*)\s*\}\}")
+# "one" is left out: it is rarely a quantity ("one of", "no one").
+NUMBER_WORDS = re.compile(
+    r"\b(two|three|four|five|six|seven|eight|nine|ten|eleven|twelve|thirteen|fourteen"
+    r"|fifteen|sixteen|seventeen|eighteen|nineteen|twenty|thirty|forty|fifty|sixty"
+    r"|seventy|eighty|ninety|hundreds?|thousands?|millions?|billions?|dozens?|twice"
+    r"|half|double|triple)\b",
+    re.IGNORECASE,
+)
+
+
+class UnknownField(Exception):
+    pass
+
+
+def lookup(value: dict[str, Any], path: str) -> Any:
+    """Follow a dotted path such as `cycles.0.total_usd` to a single value."""
+    current: Any = value
+    for part in path.split("."):
+        if isinstance(current, dict) and part in current:
+            current = current[part]
+        elif (
+            isinstance(current, list) and part.isdecimal() and int(part) < len(current)
+        ):
+            current = current[int(part)]
+        else:
+            raise UnknownField(f"has no field {path}")
+    if current is None:
+        raise UnknownField(f"has no value for {path}")
+    if isinstance(current, dict | list):
+        raise UnknownField(f"field {path} is not a single value")
+    return current
+
+
+def format_value(field: str, value: Any) -> str:
+    """Format by the field's suffix: _usd, _share, _hours, _ratio."""
+    if isinstance(value, bool):
+        return "yes" if value else "no"
+    if isinstance(value, datetime):
+        return value.strftime("%Y-%m-%d %H:%M")
+    if isinstance(value, date):
+        return value.isoformat()
+    if isinstance(value, int | float):
+        if field.endswith("_usd"):
+            return f"${value:,.2f}"
+        if field.endswith("_share"):
+            return f"{value:.0%}"
+        if field.endswith("_ratio"):
+            return f"{value:,.1f}x"
+        return f"{value:,}" if isinstance(value, int) else f"{value:,.1f}"
+    return str(value)
+
+
+def check_claim(claim: Claim, evidence: dict[str, Evidence]) -> tuple[list[str], str]:
+    """Problems with one claim, and its rendered text."""
+    problems = [
+        f"cites {i}, which does not exist"
+        for i in claim.evidence_ids
+        if i not in evidence
+    ]
+    if not claim.evidence_ids:
+        problems.append("cites no evidence")
+
+    def render(match: re.Match[str]) -> str:
+        evidence_id, path = match.groups()
+        if evidence_id not in claim.evidence_ids:
+            problems.append(f"uses {evidence_id} without listing it in evidence_ids")
+        if evidence_id not in evidence:
+            if evidence_id not in claim.evidence_ids:
+                problems.append(f"uses {evidence_id}, which does not exist")
+            return match.group(0)
+        try:
+            found = lookup(evidence[evidence_id].value, path)
+        except UnknownField as error:
+            problems.append(f"{evidence_id} {error}")
+            return match.group(0)
+        return format_value(path.rsplit(".", 1)[-1], found)
+
+    text = PLACEHOLDER.sub(render, claim.template)
+    prose = PLACEHOLDER.sub(" ", claim.template)
+    if "{{" in prose or "}}" in prose:
+        problems.append("has a malformed placeholder; write {{ID.field}}")
+    elif any(c.isnumeric() for c in prose):
+        problems.append("writes a number directly; use a placeholder instead")
+    if word := NUMBER_WORDS.search(prose):
+        problems.append(f'writes "{word.group(0)}"; use a placeholder for quantities')
+    return problems, text
+
+
+def check_claims(
+    claims: Sequence[Claim], evidence: Iterable[Evidence]
+) -> CitationReport:
+    by_id = {e.evidence_id: e for e in evidence}
+    issues: list[CitationIssue] = []
+    rendered: list[str] = []
+    for i, claim in enumerate(claims):
+        problems, text = check_claim(claim, by_id)
+        issues += [CitationIssue(claim=i, problem=p) for p in problems]
+        rendered.append(text)
+    return CitationReport(issues=issues, rendered=rendered)

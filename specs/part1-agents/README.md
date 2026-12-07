@@ -123,16 +123,16 @@ Every tool returns `Evidence` with an `evidence_id`, a reference to its source r
 | Used by | Tool | Returns (examples of `value` fields) |
 |---|---|---|
 | txn | `window_aggregates(account, start, end)` | `inbound_usd`, `outbound_usd`, `inbound_count`, `first_date`, `last_date` |
-| txn | `cash_structuring(account, window)` | `near_threshold_count`, `amounts_usd[]` |
-| txn | `pass_through(account, window)` | `outbound_share`, `median_hold_hours` |
-| txn | `round_amount_ratio(account, window)` | `round_share` |
+| txn | `cash_structuring(account, window)` | `near_threshold_count`, `deposits[]` |
+| txn | `pass_through(account, window)` | `ach_outbound_to_inbound_share`, `median_hold_hours` |
+| txn | `round_amounts(alert)` | `round_count`, `round_share` |
 | txn | `kyc_profile(customer)` | `type`, `occupation`, `declared_monthly_usd`, `risk_rating`, `onboarded` |
-| txn | `expected_vs_actual(customer, window)` | `declared_usd`, `actual_usd`, `ratio` |
-| network | `counterparty_graph(account, hops=2, window)` | `nodes`, `edges`, `top_counterparties[]` |
-| network | `find_cycles(account, max_len=5, window)` | `cycles[]` with hop amounts |
-| network | `shared_counterparties(account, window)` | accounts sharing ≥2 counterparties with the subject |
-| screening | `sanctions_match(name, dob, country)` | `candidates[]` with `score`, `dob_match`, `country_match` |
-| screening | `media_search(name, k=5)` | `items[]` with `score`, `snippet`, `entity_attributes` |
+| txn | `expected_vs_actual(customer, window)` | `expected_usd`, `actual_usd`, `actual_to_expected_ratio` |
+| network | `counterparty_graph(alert)` | `direct_counterparty_count`, `top_counterparties[]` |
+| network | `follow_money(alert)` | `cycle_count`, `cycles[]`, `longest_chain` |
+| network | `find_common_endpoints(alert)` | accounts linked through ≥2 intermediaries: `shared_destinations[]`, `shared_origins[]` |
+| screening | `sanctions_match(name, dob, country)` | `candidates[]` with `name_score`, `dob_match`, `country_match` |
+| screening | `media_search(name, k=5)` | `items[]` with `headline`, `text`, `name_score` |
 
 ## 5. Retries: every loop has a cap
 

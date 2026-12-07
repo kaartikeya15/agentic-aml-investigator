@@ -5,7 +5,7 @@ ENV_FILE := $(abspath $(firstword $(wildcard .env) .env.example))
 COMPOSE := docker compose -f infra/docker/compose.yaml --env-file $(ENV_FILE)
 
 .DEFAULT_GOAL := help
-.PHONY: help setup lint fmt typecheck test check db-up db-down db-reset db-shell spike data eval
+.PHONY: help setup lint fmt typecheck test check db-up db-down db-reset db-shell spike data risk eval
 
 help: ## List targets
 	@grep -E '^[a-z-]+:.*## ' $(MAKEFILE_LIST) | awk -F':.*## ' '{printf "  %-10s %s\n", $$1, $$2}'
@@ -44,6 +44,9 @@ spike: ## Re-run the week-0 data spike and sweep (needs data/raw/HI-Small_*)
 
 data: ## Build the database, alerts and splits (spec 10)
 	cd $(AGENTS) && uv run --env-file $(ENV_FILE) python -m aml_agents.data.build $(ARGS)
+
+risk: ## Refit the risk score on the pool split (spec 11)
+	cd $(AGENTS) && uv run --env-file $(ENV_FILE) python -m aml_agents.risk_fit $(ARGS)
 
 eval: ## Run the eval split (spec 13)
 	@echo "make eval: not implemented yet (spec 13)"; exit 1

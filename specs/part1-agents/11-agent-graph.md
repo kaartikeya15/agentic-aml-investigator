@@ -57,8 +57,8 @@ interprets the tool output and emits `Finding`s.
 |---|---|---|---|
 | intake | alert lookup | `IntakeResult {typology_hypotheses[], priority}` | 300 |
 | txn_analyst | windowed aggregates, velocity, round-amount ratio, in/out ratio, cash share, KYC profile lookup, expected-vs-actual volume | `Finding[]` | 800 |
-| network_analyst | k-hop counterparty graph (networkx), cycle detection, shared counterparties | `Finding[]` | 800 |
-| screening | fuzzy name match against OFAC (rapidfuzz plus transliteration), DOB and country filters; search of the synthetic news index (BM25) | `ScreeningResult {sanctions_hits[], media_hits[], adjudication}`, each hit with same-entity judgment | 600 |
+| network_analyst | 2-hop counterparty graph, following the money (loops and chains of similar payments), shared destinations and origins | `Finding[]` | 800 |
+| screening | fuzzy name match against OFAC (rapidfuzz plus transliteration), DOB and country comparison; fuzzy name search of the synthetic news | `ScreeningResult {sanctions_hits[], media_hits[], adjudication}`, each hit with same-entity judgment | 600 |
 | aggregator | merge, dedupe, compute `risk_score` from evidence features | none | – |
 | decision | none | `Decision {action, typology, rationale: Claim[]}` | 700 |
 | sar_writer | none | `SarDraft {who, what, when, where, why, how, narrative: Claim[]}` | 1500 |
@@ -87,18 +87,25 @@ template: "Received {{E12.inbound_count}} deposits totalling {{E12.inbound_usd}}
 1. it cites no evidence, or cites an `evidence_id` that doesn't exist;
 2. a placeholder refers to evidence not in its `evidence_ids`, or to a field missing
    from `Evidence.value`;
-3. the template contains a digit outside a placeholder.
+3. the template contains a digit or a number word ("twelve", "half") outside a
+   placeholder, or a malformed placeholder.
 
 Failures go back to `sar_writer` with the list of issues. `Finding.statement` follows the
 same placeholder rule.
 
 ## Risk score and auto-close
 
-`risk_score` (0–1) is computed by code in the aggregator from evidence features (for
-example: rules fired, inbound/outbound ratio, cycle present, sanctions and media hits
-judged same-entity). The formula is versioned in code and logged with each case. It is
-used for auto-close instead of a confidence reported by the LLM, which is poorly
-calibrated.
+`risk_score` (0–1) is computed by code in the aggregator: a logistic formula over evidence
+features (volumes, counterparties, ACH pass-through, loops and chains, declared vs. actual
+volume, the rule) and `screening`'s same-entity judgments. Each feature's contribution can
+be read off. Country, nationality, names and age are never features. Weights are versioned
+(`data/config/risk.v1.json`), fitted on `pool` with `make risk`, and the version is logged
+with each case. The score is used for auto-close instead of a confidence reported by the
+LLM, which is poorly calibrated.
+
+**First result** (cross-validated on `pool`, assuming perfect screening judgments): AUC
+0.843, and 30.6% of alerts could be closed at 0.95 recall. Boosted trees on the same
+features reach 0.860 and 31.6%. This is the bar the LLM pipeline is compared against.
 
 ## Follow-up questions (`ask`)
 
@@ -163,7 +170,7 @@ Checkpointer: `PostgresSaver`. `thread_id = case_id`.
 
 - [ ] Graph runs end to end on the `dev` split against a local model on the Mac
 - [ ] Every output passes schema validation, and 100% of rendered claims pass `citation_check`
-- [ ] `citation_check` unit tests cover all three failure rules
+- [x] `citation_check` unit tests cover all three failure rules
 - [ ] Tests with a fake model server cover every cap in Retries: transport errors, invalid
       output, failed citations, an analyst failing (no auto-close)
 - [ ] Interrupt and resume works across process restarts (checkpoint in Postgres)
@@ -173,4 +180,22 @@ Checkpointer: `PostgresSaver`. `thread_id = case_id`.
 
 ## Plan
 
-_TBD._
+**Step 1, no LLM (done).**
+
+| Module (`app/agents/src/aml_agents/`) | Does |
+|---|---|
+| `schemas.py` | `Evidence`, `Claim`, `Finding`, `CitationReport` |
+| `citations.py` | Checks and renders claims |
+| `tools/txn.py`, `tools/network.py`, `tools/screening.py` | The analysts' tools, about 10 ms per case. They connect as `aml_agent`, read-only |
+| `risk.py`, `risk_fit.py` | Risk score, and fitting it |
+
+Evidence ids are numbered per source (`T1`, `K1`, `G1`, `S1`, `M1`), so parallel analysts
+can't hand out the same id.
+
+*Following the money:* from a payment, the next one leaves the receiving account within 4
+days with 80–125% of the amount, up to 8 steps forwards and backwards from the subject.
+The limits were set after looking at the known cycles in AMLworld. On samples of `pool`,
+it finds a loop in 37% of cycle alerts and 1% of false positives. Many of the rest are
+still open when the alert fires.
+
+**Step 2, the graph.** _To write: LLM client, prompts, nodes, wiring, fake model server._

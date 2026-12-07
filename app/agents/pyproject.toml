@@ -9,7 +9,9 @@ dependencies = [
     "numpy>=2.5.5",
     "polars>=2.2.0",
     "psycopg[binary]>=3.3.9",
+    "pydantic>=2.14.4",
     "pyyaml>=6.0.4",
+    "rapidfuzz>=3.14.7",
     "scikit-learn>=1.9.1",
 ]
 
