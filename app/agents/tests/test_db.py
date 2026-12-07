@@ -4,8 +4,16 @@ import psycopg
 import pytest
 
 from aml_agents.data import db
+from aml_agents.data.common import REPO_ROOT
+from aml_agents.graph.build import build_graph
+from aml_agents.graph.nodes import Nodes
+from aml_agents.risk import RiskModel
+from aml_agents.runner import Runner, open_checkpointer, recorder
+from aml_agents.schemas import Review
+from aml_agents.store import Store, open_pool, setup
 from aml_agents.tools import network, screening, txn
 from aml_agents.tools.base import EvidenceLog, connect, get_alert
+from tests.fakes import FakeServer, FakeTools, decide
 
 
 @pytest.fixture
@@ -52,8 +60,60 @@ def test_every_tool_runs_as_the_agent_role(agent: psycopg.Connection) -> None:
         index = screening.ScreeningIndex.load(conn)
         for (alert_id,) in ids:
             alert, log = get_alert(conn, alert_id), EvidenceLog()
+            txn.case_facts(conn, alert, log)
             txn.run_all(conn, alert, log)
             network.run_all(conn, alert, log)
             screening.run_all(conn, alert, index, log)
             found = [e.evidence_id for e in log.items]
-            assert " ".join(found) == "T1 T2 T3 T4 K1 K2 G1 G2 G3 S1 M1"
+            assert " ".join(found) == "T1 K1 T2 T3 T4 K2 G1 G2 G3 I1 S1 M1"
+
+
+async def test_a_case_survives_a_restart_and_is_audited(
+    agent: psycopg.Connection,
+) -> None:
+    setup(db.admin_dsn())
+    risk = RiskModel.load(REPO_ROOT / "data/config/risk.v1.json")
+    settings = {"auto_close_below": 0.0, "qa_sample_share": 0.0}
+    pool = open_pool(db.admin_dsn(), size=2)
+    store = Store(pool)
+    case_id = ""
+    try:
+        for step in ("start", "review"):  # everything is rebuilt in between
+            server = FakeServer(decision=decide("escalate"))
+            llm = server.llm()
+            llm.on_record = recorder(store)
+            nodes = Nodes(llm, FakeTools(), risk, settings, store.finalized)
+            async with open_checkpointer(db.admin_dsn()) as saver:
+                runner = Runner(build_graph(nodes, saver), store, {"batch": 30})
+                if step == "start":
+                    case_id = await runner.start("Atest")
+                else:
+                    review = Review(action="approve", reviewer="test")
+                    state = await runner.review(case_id, review)
+                    assert state["outcome"] == "escalated"
+                    with pytest.raises(ValueError, match="not waiting"):
+                        await runner.review(case_id, review)
+        with agent:
+            events = agent.execute(
+                "SELECT event FROM app.audit_log WHERE case_id = %s ORDER BY id",
+                (case_id,),
+            ).fetchall()
+            assert [e for (e,) in events] == ["llm_call"] * 4 + ["finalized"]
+            for change in (
+                "DELETE FROM app.audit_log",
+                "UPDATE app.audit_log SET event=''",
+            ):
+                with (
+                    pytest.raises(psycopg.errors.InsufficientPrivilege),
+                    agent.transaction(),
+                ):
+                    agent.execute(change)
+    finally:
+        pool.close()
+        with psycopg.connect(db.admin_dsn()) as admin:
+            for table in ("cases", "audit_log"):
+                admin.execute(f"DELETE FROM app.{table} WHERE case_id = %s", (case_id,))
+            for table in ("checkpoints", "checkpoint_blobs", "checkpoint_writes"):
+                admin.execute(
+                    f"DELETE FROM app.{table} WHERE thread_id = %s", (case_id,)
+                )

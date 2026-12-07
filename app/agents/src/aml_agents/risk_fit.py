@@ -51,6 +51,7 @@ def main() -> None:
     ) as conn:
         for r in rows:
             alert, log = get_alert(conn, r["alert_id"]), EvidenceLog()
+            txn.case_facts(conn, alert, log)
             txn.run_all(conn, alert, log)
             network.run_all(conn, alert, log)
             features.append(

@@ -1,0 +1,11 @@
+# Which model serves each role (contract 01 §1). Values are owned by Part 2.
+# Locally one small model serves every role: `make llm MODEL=qwen3.5-9b`.
+roles:
+  fast: { base_url: "http://localhost:8080/v1", model: local }
+  reasoner: { base_url: "http://localhost:8080/v1", model: local }
+  writer: { base_url: "http://localhost:8080/v1", model: local }
+priority: { enabled: false, interactive: 0, batch: 10 }
+timeout_s: 180 # per call; 60 on the GPU
+seed: 7
+# Passed through in the request body. Thinking is off: answers are short and structured.
+extra_body: { chat_template_kwargs: { enable_thinking: false } }

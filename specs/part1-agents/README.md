@@ -67,7 +67,6 @@ baselines on the frozen `eval` split.
 | Static parallel edges | `intake` → the 3 analysts run in the same step; `aggregator` waits for all 3. (The analysts are fixed, so the dynamic `Send` API isn't needed.) |
 | Reducers | `evidence` and `findings` use list concatenation; `timings`, `token_usage` and `node_errors` use a dict merge. Without reducers, the parallel analysts writing the same key would raise an error |
 | Conditional edges | After `decision` (close or escalate), after `citation_check` (pass, retry, or give up), after `close_memo` (auto-close or review) |
-| `RetryPolicy` per node | Transient LLM errors only (see §5) |
 | `interrupt()` and `Command(resume=…)` | `human_review` pauses the graph; `POST /cases/{id}/review` resumes it |
 | `AsyncPostgresSaver` checkpointer | `thread_id = case_id`. State survives restarts; the audit trail can replay any step |
 | `get_stream_writer()` (custom stream) | Writer tokens and node start/finish events, sent on to `case_events` |
@@ -102,7 +101,7 @@ trace.
 
 | Node | Kind | Model role | Does | Output |
 |---|---|---|---|---|
-| `intake` | LLM | fast | Normalizes the alert, proposes 1–3 typology hypotheses, sets priority | `IntakeResult` |
+| `intake` | code | – | Collects the facts every agent gets; the rule that fired gives the typologies to look for | case bundle |
 | `txn_analyst` | tools → LLM | reasoner | Runs transaction and KYC tools, then interprets the numbers: what is unusual for this customer, and why | `Finding[]` + `Evidence[]` |
 | `network_analyst` | tools → LLM | reasoner | Builds the k-hop counterparty graph, finds cycles and shared counterparties, interprets the structure (fan-in, layering, cycles) | `Finding[]` + `Evidence[]` |
 | `screening` | tools → LLM | fast | Fuzzy-matches the customer against OFAC and searches the news index, then judges whether each hit is really the same entity (DOB, country, context) | `ScreeningResult` + `Evidence[]` |
@@ -140,7 +139,7 @@ Summary of spec 11, Retries and failure handling (the spec is authoritative).
 
 | Layer | What fails | Cap | After the cap |
 |---|---|---|---|
-| Transport | Timeout, connection error, HTTP 429/5xx | `RetryPolicy(max_attempts=3)`, exponential backoff with jitter; 60 s timeout per call | Node records an error in `node_errors` (see below) |
+| Transport | Timeout, connection error, HTTP 429/5xx | 3 attempts, exponential backoff with jitter; 60 s timeout per call | Node records an error in `node_errors` (see below) |
 | Output repair | Invalid JSON or schema; for claim-producing nodes, a citation error | **1 retry**, with the validation error added to the messages (contract §4) | Same as above |
 | SAR rewrite | `citation_check` fails on the SAR | **2 rewrites** (3 drafts in total) | Case goes to `human_review` flagged "citations failed", with the issues listed |
 | `ask` tools | LLM keeps requesting tools | **3 tool runs** per question | Answers with what it has, or says it can't |
@@ -151,15 +150,12 @@ Summary of spec 11, Retries and failure handling (the spec is authoritative).
 
 - **An analyst fails:** the aggregator continues without it, and the decision prompt says
   that source is missing. A case missing an analyst **cannot be auto-closed**.
-- **`intake` fails:** use the alert's rule as the only typology hypothesis.
 - **`decision` fails:** case goes to `human_review` as "no recommendation".
 - Every retry and failure is counted (`schema_retries`, `citation_retries`,
   `node_errors`) and shows up in evals (spec 13) and dashboards (spec 23).
 
-**LLM calls per case:**
-- Typical: 5 for a close (intake, 3 analysts, decision) and 6 for an escalation (+1
-  SAR draft).
-- Upper bound before transport retries: 16 (8 calls, each with 1 repair retry).
+**LLM calls per case:** 3–4 for a close, 4–5 for an escalation. At most 14 before
+transport retries.
 
 ## 6. What we're optimizing
 
@@ -190,24 +186,21 @@ cost** without breaking those (constitution §10).
 
 ```
 app/agents/
-  pyproject.toml   uv project; package code lives in src/aml_agents/
+  pyproject.toml
+  config/            models.yaml (roles), graph.yaml (timeouts, auto-close)
   src/aml_agents/
-  config/          models.yaml, rules.yaml (from spec 10), settings
-  prompts/         shared.v1.md, intake.v1.md, txn_analyst.v1.md, …
-  schemas/         Pydantic models (Evidence, Finding, Claim, Decision, SarDraft, …) + exported JSON Schema
-  tools/           txn.py, network.py, screening.py   (deterministic, no LLM)
-  graph/
-    state.py       CaseState and reducers
-    nodes/         one module per node
-    build.py       graph wiring, retry policies, checkpointer
-    ask.py         the ask graph
-  llm/             call_llm helper, headers, tracing, trace writer (bench mode)
-  citations.py     placeholder rendering and the three checks
-  risk.py          versioned risk_score
-  api/             FastAPI app, SSE
-  worker/          queue consumer
-  evals/           harness, baselines, judge (spec 13)
-  tests/
+    data/            make data (spec 10)
+    tools/           txn.py, network.py, screening.py (deterministic, no LLM)
+    prompts/         shared.v1.md, txn_analyst.v1.md, ...
+    graph/           state.py, nodes.py, build.py
+    schemas.py       Evidence, Claim, Decision, SarDraft, ...
+    citations.py     placeholder checks and rendering
+    risk.py          versioned risk score (risk_fit.py fits it)
+    llm.py           client, prompt layout, repair, call records
+    store.py         cases, audit log, checkpoints
+    runner.py        start and resume cases
+    dev_run.py       make dev
+  tests/             fakes.py: fake model server and tools
 ```
 
 ## 8. Decisions in this document to confirm
@@ -222,11 +215,7 @@ app/agents/
 6. **Human edits aren't citation-checked.** An edited SAR is stored as human-authored text
    and marked as such in the audit trail.
 
-## 9. Open questions
+## 9. Resolved questions
 
-- **Should `intake` be an LLM node at all?** Its typology hypotheses could come from the
-  rule that fired, in code, which would save one call per case. My suggestion: start
-  with code, and add the LLM only if the decision's typology accuracy suffers.
-- **Should `decision` see the `risk_score`?** Seeing it may anchor the LLM to the score,
-  so the two are no longer independent checks. My suggestion: hide it in v1, then measure
-  both ways on `dev`.
+- **`intake` is code.** The LLM comes back only if typology accuracy suffers (spec 13).
+- **`decision` doesn't see the `risk_score`** in v1. Spec 13 can measure both ways.

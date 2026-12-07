@@ -6,8 +6,12 @@ readme = "README.md"
 requires-python = ">=3.12,<3.14"
 dependencies = [
     "faker>=40.69.0",
+    "langgraph>=1.2.25",
+    "langgraph-checkpoint-postgres>=3.2.1",
     "numpy>=2.5.5",
+    "openai>=3.65.0",
     "polars>=2.2.0",
+    "psycopg-pool>=3.3.3",
     "psycopg[binary]>=3.3.9",
     "pydantic>=2.14.4",
     "pyyaml>=6.0.4",
@@ -19,6 +23,7 @@ dependencies = [
 dev = [
   "mypy>=1.13",
   "pytest>=8.3",
+  "pytest-asyncio>=1.5.0",
   "ruff>=0.8",
   "types-pyyaml>=6.0.12.20261206",
 ]
@@ -49,3 +54,5 @@ ignore_missing_imports = true
 [tool.pytest.ini_options]
 testpaths = ["tests"]
 addopts = "-ra"
+asyncio_mode = "auto"
+asyncio_default_fixture_loop_scope = "function"

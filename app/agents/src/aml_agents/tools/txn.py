@@ -150,11 +150,12 @@ def round_amounts(conn: Connection, alert: Alert, log: EvidenceLog) -> Evidence:
 
 
 def kyc_profile(conn: Connection, alert: Alert, log: EvidenceLog) -> Evidence:
+    """What the customer does. Who they are is left to `screening.identity`."""
     row = _one(
         conn,
         """
-        SELECT customer_id, name, customer_type, dob, nationality, country, city,
-          occupation_or_industry, declared_monthly_usd::float AS declared_monthly_usd,
+        SELECT customer_id, customer_type, occupation_or_industry,
+          declared_monthly_usd::float AS declared_monthly_usd,
           onboarded AS onboarded_date, risk_rating
         FROM customers JOIN accounts USING (customer_id)
         WHERE account_id = %(account)s""",
@@ -192,13 +193,12 @@ def expected_vs_actual(conn: Connection, alert: Alert, log: EvidenceLog) -> Evid
     )
 
 
+def case_facts(conn: Connection, alert: Alert, log: EvidenceLog) -> None:
+    """The facts every agent gets. `intake` collects them."""
+    window_aggregates(conn, alert, log)
+    kyc_profile(conn, alert, log)
+
+
 def run_all(conn: Connection, alert: Alert, log: EvidenceLog) -> None:
-    for tool in (
-        window_aggregates,
-        cash_structuring,
-        pass_through,
-        round_amounts,
-        kyc_profile,
-        expected_vs_actual,
-    ):
+    for tool in (cash_structuring, pass_through, round_amounts, expected_vs_actual):
         tool(conn, alert, log)

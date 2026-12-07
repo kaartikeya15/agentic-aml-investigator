@@ -48,14 +48,19 @@ class ScreeningIndex:
         )
 
 
-def customer(conn: Connection, alert: Alert) -> dict[str, Any]:
+def identity(conn: Connection, alert: Alert, log: EvidenceLog) -> Evidence:
+    """Who the customer is. Only screening and the SAR writer see this."""
     row = conn.execute(
-        "SELECT name, customer_type, dob, nationality FROM customers "
+        "SELECT customer_id, name, customer_type, dob, nationality, country, city, "
+        "occupation_or_industry, account_id FROM customers "
         "JOIN accounts USING (customer_id) WHERE account_id = %s",
         (alert.account_id,),
     ).fetchone()
     assert row is not None
-    return row
+    born = row["dob"]
+    row["age"] = None if born is None else (alert.window_end.date() - born).days // 365
+    ref = {"table": "customers", "ids": [row.pop("customer_id")]}
+    return log.add("identity", "identity", ref, row)
 
 
 def sanctions_match(
@@ -132,6 +137,6 @@ def media_search(
 def run_all(
     conn: Connection, alert: Alert, index: ScreeningIndex, log: EvidenceLog
 ) -> None:
-    who = customer(conn, alert)
+    who = identity(conn, alert, log).value
     sanctions_match(who, index, log)
     media_search(who, index, log)

@@ -13,7 +13,7 @@ The graph is kept small on purpose (constitution §7).
 
 ```
             ┌──────────┐
- alert ───▶ │  intake  │  normalize alert, hypothesize typology          [fast]
+ alert ───▶ │  intake  │  case facts, typologies to look for             (code)
             └────┬─────┘
      ┌───────────┼────────────────┐        (parallel edges, one step)
      ▼           ▼                ▼
@@ -45,8 +45,13 @@ The graph is kept small on purpose (constitution §7).
                  finalize  → audit log, case status
 ```
 
-The decision rationale also goes through `citation_check`; a failure there sends the
-case to `human_review` with the problem flagged rather than looping.
+The decision rationale is checked the same way, inside its node. Claims that still fail
+after the repair are dropped, and the case is flagged so it can't be auto-closed.
+
+**Who sees the customer's identity:** name, date of birth, nationality, country and city
+go only to `screening` and `sar_writer`. The analysts and `decision` never see them.
+`decision` gets a summary of the screening verdicts instead, and doesn't see the risk
+score, so the two stay independent.
 
 ## Node contracts
 
@@ -55,13 +60,13 @@ interprets the tool output and emits `Finding`s.
 
 | Node | Tools (code) | LLM output schema | max_tokens |
 |---|---|---|---|
-| intake | alert lookup | `IntakeResult {typology_hypotheses[], priority}` | 300 |
+| intake | alert lookup, window totals, KYC profile. Typology hypotheses come from the rule that fired | none (code) | – |
 | txn_analyst | windowed aggregates, velocity, round-amount ratio, in/out ratio, cash share, KYC profile lookup, expected-vs-actual volume | `Finding[]` | 800 |
 | network_analyst | 2-hop counterparty graph, following the money (loops and chains of similar payments), shared destinations and origins | `Finding[]` | 800 |
-| screening | fuzzy name match against OFAC (rapidfuzz plus transliteration), DOB and country comparison; fuzzy name search of the synthetic news | `ScreeningResult {sanctions_hits[], media_hits[], adjudication}`, each hit with same-entity judgment | 600 |
+| screening | fuzzy name match against OFAC (rapidfuzz plus transliteration), DOB and country comparison; fuzzy name search of the synthetic news | `ScreeningResult {sanctions[], media[]}`: per hit, what agrees, what differs, and same / different / unclear | 900 |
 | aggregator | merge, dedupe, compute `risk_score` from evidence features | none | – |
-| decision | none | `Decision {action, typology, rationale: Claim[]}` | 700 |
-| sar_writer | none | `SarDraft {who, what, when, where, why, how, narrative: Claim[]}` | 1500 |
+| decision | none | `Decision {rationale: Claim[], typology, action}` | 900 |
+| sar_writer | none | `SarDraft {who, what, when, where, why, how}`, one claim each; read in order they are the narrative | 1500 |
 | citation_check | code only (below) | `CitationReport {pass, issues[]}` | – |
 | close_memo | template filled from `Decision.rationale` | `CloseMemo {summary, claims: Claim[]}` | – |
 
@@ -128,26 +133,30 @@ else runs in order.
 
 | Layer | Applies to | What fails | Cap | After the cap |
 |---|---|---|---|---|
-| Transport | All LLM nodes and `ask` | Timeout, connection error, HTTP 429/5xx | `RetryPolicy(max_attempts=3)`, exponential backoff with jitter; 60 s timeout per call | Node failure (below) |
+| Transport | All LLM nodes and `ask` | Timeout, connection error, HTTP 429/5xx | 3 attempts, exponential backoff with jitter (the OpenAI SDK's retries, so a node can still degrade); 60 s timeout per call, 180 s locally | Node failure (below) |
 | Output repair | All LLM nodes and `ask` | Invalid JSON or schema; for `decision`, `ask` and analyst findings, also a citation error | 1 retry with the validation error added (contract §4) | Node failure (below) |
 | SAR rewrite | `sar_writer` ↔ `citation_check` | `citation_check` fails | 2 rewrites (3 drafts in total) | `human_review`, flagged "citations failed" with the issues |
 | Tool loop | `ask` | Keeps requesting tools | 3 tool runs per question | Answers with what it has, or says it can't |
 | Graph | Whole run | Unexpected loop | `recursion_limit=25` | Case marked `error` |
-| Case | Whole run | Too slow | 5 min (batch), 60 s (interactive) | Case marked `timeout`, queued for manual review |
+| Case | Whole run | Too slow | 5 min (batch), 60 s (interactive); longer locally (`config/graph.yaml`) | Case marked `timeout`, queued for manual review |
 
 Code nodes (`aggregator`, `citation_check`, `close_memo`, `finalize`) don't retry: they
 are deterministic, so a failure is a bug and the case is marked `error`.
 
 **Node failure degrades the case instead of stopping it:**
 
-- `intake` fails: the alert's rule becomes the only typology hypothesis.
 - An analyst fails: the aggregator continues without it, and the decision prompt says
   that source is missing. The case **cannot be auto-closed**.
+- An analyst's findings that still break the citation rules after the repair are dropped.
+  If none are left, the analyst has failed.
+- `screening` makes no LLM call when nothing matched. An "unclear" verdict blocks
+  auto-close.
 - `decision` fails: the case goes to `human_review` as "no recommendation".
 
 Retries and failures are counted (`schema_retries`, `citation_retries`, `node_errors`)
-for evals (spec 13) and dashboards (spec 23). LLM calls per case: typically 5 (close) or
-6 (escalate); at most 16 before transport retries.
+for evals (spec 13) and dashboards (spec 23). LLM calls per case: 3–4 (close) or 4–5
+(escalate), depending on whether there is anything to screen; at most 14 before
+transport retries.
 
 ## State
 
@@ -171,12 +180,12 @@ Checkpointer: `PostgresSaver`. `thread_id = case_id`.
 - [ ] Graph runs end to end on the `dev` split against a local model on the Mac
 - [ ] Every output passes schema validation, and 100% of rendered claims pass `citation_check`
 - [x] `citation_check` unit tests cover all three failure rules
-- [ ] Tests with a fake model server cover every cap in Retries: transport errors, invalid
+- [x] Tests with a fake model server cover every cap in Retries: transport errors, invalid
       output, failed citations, an analyst failing (no auto-close)
-- [ ] Interrupt and resume works across process restarts (checkpoint in Postgres)
+- [x] Interrupt and resume works across process restarts (checkpoint in Postgres)
 - [ ] `ask` answers a follow-up with cited claims and writes it to the audit log
-- [ ] Prompt files follow the layout in contract §3; a unit test asserts byte-stable prefixes
-- [ ] `bench` mode writes request traces in the format of contract §6
+- [x] Prompt files follow the layout in contract §3; a unit test asserts byte-stable prefixes
+- [x] `bench` mode writes request traces in the format of contract §6
 
 ## Plan
 
@@ -198,4 +207,19 @@ The limits were set after looking at the known cycles in AMLworld. On samples of
 it finds a loop in 37% of cycle alerts and 1% of false positives. Many of the rest are
 still open when the alert fires.
 
-**Step 2, the graph.** _To write: LLM client, prompts, nodes, wiring, fake model server._
+**Step 2, the graph (done).**
+
+| Module | Does |
+|---|---|
+| `prompts/*.v<N>.md`, `llm.py` | Prompt layout (contract §3), structured output, repair, records of every call |
+| `graph/state.py`, `graph/nodes.py`, `graph/build.py` | State, nodes, wiring |
+| `store.py` | `app` schema: cases, checkpoints, and an audit log the agents can add to but not change |
+| `runner.py` | Start, time budget, resume after review |
+| `dev_run.py` | `make dev`: the `dev` alerts against a local model |
+| `tests/fakes.py` | Fake model server and tools, so CI needs neither a model nor a database |
+
+**Step 3, `ask`.** _Week 2, with the API._
+
+**Known limit:** the citation check proves that a number is real and cited. It can't
+prove that the sentence describes it correctly, such as calling a median an average.
+Prompts reduce this, human review catches it, and spec 13's judge measures it.

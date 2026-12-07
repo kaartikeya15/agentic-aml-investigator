@@ -15,7 +15,7 @@ build against this document. A breaking change needs a decision record and a ver
 ```yaml
 # app/agents/config/models.yaml  (example; values are owned by Part 2)
 roles:
-  fast:      { base_url: http://localhost:8080/v1, model: fast }      # intake, screening
+  fast:      { base_url: http://localhost:8080/v1, model: fast }      # screening
   reasoner:  { base_url: http://localhost:8080/v1, model: reasoner }  # analysts, decision, ask
   writer:    { base_url: http://localhost:8080/v1, model: writer }    # SAR narrative
 priority:
@@ -55,22 +55,24 @@ share the cached case bundle, every node's messages follow this order:
 ──────────── boundary 1 ────────────                   ┘
 [user]    case bundle (canonical JSON, sorted keys)    ┐ CASE PREFIX: identical for
 ──────────── boundary 2 ────────────                   ┘ every node of one case
-[user]    node role prompt, output schema, tool output  ← node-specific
-          for this node, and the task instruction
+          node role prompt, output format, and tool     ← node-specific
+          output for this node
 ```
 
+- The case bundle and the node's part are one user message, because some chat templates
+  reject two in a row. The shared tokens are the same either way.
 - No dynamic content before a boundary: no timestamps, ids or random ordering.
 - The case bundle contains what every node needs (alert, account summary). Node-specific
   tool output goes after boundary 2.
-- Prompt files are versioned: `app/agents/prompts/shared.v<N>.md` and
-  `app/agents/prompts/<node>.v<N>.md`. Prompt versions are logged with every call.
+- Prompt files are versioned: `shared.v<N>.md` and `<node>.v<N>.md`
+  in `app/agents/src/aml_agents/prompts/`. Prompt versions are logged with every call.
 - A unit test asserts the shared prefix is byte-identical across nodes and the case
   prefix is byte-identical across nodes of one case.
 
 ## 4. Structured output and tools
 
 - Nodes that return data send `response_format: {type: "json_schema", json_schema: ...}`.
-- Schemas live in `app/agents/schemas/` as Pydantic models, exported to JSON Schema.
+- Schemas are Pydantic models in `app/agents/src/aml_agents/schemas.py`.
 - Part 1 **must** validate every response, retry at most once on failure, and log
   `schema_valid` and `retries`. This lets Part 2 measure the effect of structured-output
   backends (E3).

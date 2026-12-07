@@ -5,7 +5,7 @@ ENV_FILE := $(abspath $(firstword $(wildcard .env) .env.example))
 COMPOSE := docker compose -f infra/docker/compose.yaml --env-file $(ENV_FILE)
 
 .DEFAULT_GOAL := help
-.PHONY: help setup lint fmt typecheck test check db-up db-down db-reset db-shell spike data risk eval
+.PHONY: help setup lint fmt typecheck test check db-up db-down db-reset db-shell spike data risk models llm dev eval
 
 help: ## List targets
 	@grep -E '^[a-z-]+:.*## ' $(MAKEFILE_LIST) | awk -F':.*## ' '{printf "  %-10s %s\n", $$1, $$2}'
@@ -47,6 +47,15 @@ data: ## Build the database, alerts and splits (spec 10)
 
 risk: ## Refit the risk score on the pool split (spec 11)
 	cd $(AGENTS) && uv run --env-file $(ENV_FILE) python -m aml_agents.risk_fit $(ARGS)
+
+models: ## Download the pinned local models (about 13 GB)
+	uv run scripts/get_models.py
+
+llm: ## Serve a local model on port 8080: make llm MODEL=gemma-4-12b
+	uv run scripts/serve_llm.py $(MODEL)
+
+dev: ## Run the 50 dev alerts through the graph: make dev NAME=qwen3.5-9b
+	cd $(AGENTS) && uv run --env-file $(ENV_FILE) python -m aml_agents.dev_run $(NAME) $(ARGS)
 
 eval: ## Run the eval split (spec 13)
 	@echo "make eval: not implemented yet (spec 13)"; exit 1
