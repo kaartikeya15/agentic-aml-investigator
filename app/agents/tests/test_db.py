@@ -56,4 +56,4 @@ def test_every_tool_runs_as_the_agent_role(agent: psycopg.Connection) -> None:
             network.run_all(conn, alert, log)
             screening.run_all(conn, alert, index, log)
             found = [e.evidence_id for e in log.items]
-            assert found == "T1 T2 T3 T4 K1 K2 G1 G2 G3 S1 M1".split()
+            assert " ".join(found) == "T1 T2 T3 T4 K1 K2 G1 G2 G3 S1 M1"

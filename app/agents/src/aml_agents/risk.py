@@ -1,8 +1,8 @@
 """Deterministic risk score, 0 to 1, used for auto-close (spec 11).
 
-A logistic formula over evidence features, so each feature's contribution can be read off
-and explained. Weights are versioned in `data/config/risk.v<N>.json` and fitted on the
-`pool` split by `aml_agents.risk_fit`. Country, nationality, names and age are never
+A logistic formula over evidence features, so each feature's contribution can be read
+off and explained. Weights are versioned in `data/config/risk.v<N>.json` and fitted on
+the `pool` split by `aml_agents.risk_fit`. Country, nationality, names and age are never
 features.
 """
 
