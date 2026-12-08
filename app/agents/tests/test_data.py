@@ -22,8 +22,9 @@ HEADER = (
 SYNTHETIC = {
     "seed": 1,
     "splits": {
-        "dev": {"size": 10, "positives": 4},
+        "retired": {"size": 10, "positives": 4},
         "eval": {"size": 40, "positives": 15},
+        "dev": {"size": 20, "positives": 8, "stratify_by_match": True},
     },
 }
 
@@ -168,6 +169,7 @@ def labelled(n: int = 400) -> pl.DataFrame:
             "account_id": [f"acct{i // 2}" for i in range(n)],  # two alerts each
             "rule": [("R1", "R2", "R3")[i % 3] for i in range(n)],
             "true_positive": [i % 5 == 0 for i in range(n)],
+            "confirmed_match": [i % 4 == 0 for i in range(n)],
         }
     )
 
@@ -182,6 +184,23 @@ def test_splits_are_sized_account_disjoint_and_deterministic() -> None:
     assert per_account.agg(pl.col("split").n_unique())["split"].max() == 1
     again = splits.assign_splits(labelled().reverse(), SYNTHETIC).sort("alert_id")
     assert again["split"].to_list() == out["split"].to_list()
+
+
+def test_dev_has_the_usual_share_of_confirmed_matches() -> None:
+    out = splits.assign_splits(labelled(), SYNTHETIC)
+    caught = out.filter((pl.col("split") == "dev") & pl.col("true_positive"))
+    assert caught["confirmed_match"].sum() == 2  # a quarter of 8
+
+
+def test_changing_dev_leaves_eval_alone() -> None:
+    other = {**SYNTHETIC["splits"], "dev": {"size": 6, "positives": 2}}  # type: ignore[dict-item]
+    ids = [
+        splits.assign_splits(labelled(), config)
+        .filter(pl.col("split") == "eval")["alert_id"]
+        .to_list()
+        for config in (SYNTHETIC, {**SYNTHETIC, "splits": other})
+    ]
+    assert ids[0] == ids[1]
 
 
 def test_weights_restore_the_population() -> None:

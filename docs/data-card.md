@@ -34,8 +34,8 @@ still coincide with real ones by chance.
 |---|---|---|
 | `dev` | 50 | 15 |
 | `eval` (frozen, `data/manifests/splits.json`) | 500 | 170 |
-| `pool` | 15,110 | 1,055 |
-| `held_out` (other alerts of dev and eval accounts) | 89 | 34 |
+| `pool` | 15,053 | 1,037 |
+| `held_out` (the retired first `dev` set, and other alerts of the accounts in all three) | 146 | 52 |
 
 ## Synthetic signals
 
@@ -53,9 +53,9 @@ transaction.
 KYC mismatch is common among clean alerted accounts because R4 selects for it. Sanctions
 rates are below the configured ones because only individuals can match.
 
-**Leakage check** (cross-validated AUC on `pool`): synthetic signals only 0.660,
-transactions only 0.826, both 0.865. The synthetic-only model sees the true signal flags,
-so 0.660 is the most a perfect KYC and screening analyst could get from them.
+**Leakage check** (cross-validated AUC on `pool`): synthetic signals only 0.666,
+transactions only 0.823, both 0.869. The synthetic-only model sees the true signal flags,
+so 0.666 is the most a perfect KYC and screening analyst could get from them.
 
 ## Known biases and limits
 

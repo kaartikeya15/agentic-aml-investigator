@@ -11,7 +11,7 @@ from aml_agents.data.common import Config, layer_rng
 
 
 def _quotas(counts: dict[str, int], size: int) -> dict[str, int]:
-    """Split `size` across rules in proportion to `counts` (largest remainder)."""
+    """Split `size` across strata in proportion to `counts` (largest remainder)."""
     total = sum(counts.values())
     exact = {k: size * v / total for k, v in counts.items()}
     quotas = {k: int(x) for k, x in exact.items()}
@@ -25,23 +25,28 @@ def assign_splits(labels: pl.DataFrame, config: Config) -> pl.DataFrame:
     """Add `split` and `weight` to labelled alerts.
 
     `weight` is how many alerts of the same rule and label each sampled alert stands
-    for, used to undo the oversampling of positives (spec 13).
+    for, used to undo the oversampling of positives (spec 13). Every split has the
+    usual mix of rules. With `stratify_by_match`, it also has the usual share of
+    customers with a confirmed sanctions or news match (`confirmed_match`).
     """
     rng = layer_rng(int(config["seed"]), "splits")
     shuffled = labels.sort("alert_id")[rng.permutation(labels.height)]
     chosen: dict[str, str] = {}
     used_accounts: set[str] = set()
-    for split in ("dev", "eval"):
-        size, positives = (
-            config["splits"][split]["size"],
-            config["splits"][split]["positives"],
-        )
+    for split in ("retired", "eval", "dev"):
+        wanted = config["splits"][split]
+        size, positives = wanted["size"], wanted["positives"]
+        stratum = pl.col("rule")
+        if wanted.get("stratify_by_match"):
+            stratum = pl.format("{}/{}", "rule", "confirmed_match")
         for positive, n in ((True, positives), (False, size - positives)):
-            group = shuffled.filter(pl.col("true_positive") == positive)
-            counts = dict(group.group_by("rule").len().sort("rule").iter_rows())
-            for rule, quota in _quotas(counts, n).items():
+            group = shuffled.filter(pl.col("true_positive") == positive).with_columns(
+                stratum.alias("stratum")
+            )
+            counts = dict(group.group_by("stratum").len().sort("stratum").iter_rows())
+            for name, quota in _quotas(counts, n).items():
                 taken = 0
-                rows = group.filter(pl.col("rule") == rule)
+                rows = group.filter(pl.col("stratum") == name)
                 for alert_id, account_id in rows.select(
                     "alert_id", "account_id"
                 ).iter_rows():
@@ -49,11 +54,11 @@ def assign_splits(labels: pl.DataFrame, config: Config) -> pl.DataFrame:
                         break
                     if account_id not in used_accounts:
                         used_accounts.add(account_id)
-                        chosen[alert_id] = split
+                        chosen[alert_id] = "held_out" if split == "retired" else split
                         taken += 1
                 if taken < quota:
-                    raise ValueError(f"not enough alerts for {split}/{rule}/{positive}")
-    stratum = ["rule", "true_positive"]
+                    raise ValueError(f"not enough alerts for {split}/{name}/{positive}")
+    weighted_by = ["rule", "true_positive"]
     return labels.with_columns(
         pl.when(pl.col("alert_id").is_in(sorted(chosen)))
         .then(pl.col("alert_id").replace_strict(chosen, default=None))
@@ -62,7 +67,9 @@ def assign_splits(labels: pl.DataFrame, config: Config) -> pl.DataFrame:
         .otherwise(pl.lit("pool"))
         .alias("split")
     ).with_columns(
-        (pl.len().over(stratum) / pl.len().over([*stratum, "split"])).alias("weight")
+        (pl.len().over(weighted_by) / pl.len().over([*weighted_by, "split"])).alias(
+            "weight"
+        )
     )
 
 

@@ -4,4 +4,4 @@ case_timeout_s: { batch: 1200, interactive: 600 } # 300 and 60 on the GPU
 # threshold is chosen on `pool` (spec 13).
 auto_close_below: 0.0
 qa_sample_share: 0.1
-risk_model: v1
+risk_model: v2

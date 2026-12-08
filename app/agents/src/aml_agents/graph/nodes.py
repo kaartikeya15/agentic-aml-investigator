@@ -346,8 +346,12 @@ class Nodes:
             ),
         }
         reports = state.get("citation_reports", [])
+        good: Json = {}
         if reports:
-            node_input["previous_draft"] = state["draft"]
+            # Faulty sections aren't shown, or the model tends to copy them.
+            faulty = {i["section"] for i in reports[-1]["issues"]}
+            good = {k: v for k, v in (state["draft"] or {}).items() if k not in faulty}
+            node_input["sections_already_done"] = good
             node_input["fix_these_problems"] = [
                 i["problem"] for i in reports[-1]["issues"]
             ]
@@ -367,7 +371,8 @@ class Nodes:
                 "node_errors": {"sar_writer": str(error)},
                 "flags": ["no SAR draft"],
             }
-        return {"draft": draft.model_dump()}
+        # A rewrite only replaces faulty sections, so it can't spoil the others.
+        return {"draft": {**draft.model_dump(), **good}}
 
     async def citation_check(self, state: CaseState) -> Update:
         draft = SarDraft(**(state["draft"] or {}))

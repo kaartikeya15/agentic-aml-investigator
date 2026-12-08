@@ -34,10 +34,14 @@ class Evidence(Strict):
 PLACEHOLDER_ID = re.compile(r"\{\{\s*([A-Z]+\d+)\.")
 # Sent to the server, which then can't generate a digit outside a placeholder. Only
 # plain letters and punctuation are allowed, or a model may switch to another script's
-# numerals. Not validated here: the citation check does that, with clearer messages.
-TEMPLATE_PATTERN = (
-    r"^([A-Za-z ,.;:'()/&-]|\{\{[A-Z][0-9]{1,2}(\.[a-z_]+|\.[0-9]{1,2}){1,4}\}\})+$"
-)
+# numerals. A model that wants to write a digit may instead leave a gap, or produce
+# spaces until it runs out of tokens. So words are separated by single spaces, can't
+# start with a comma or full stop, and are limited in number. Not validated here: the
+# citation check does that, with clearer messages.
+MAX_WORDS = 90
+_PLACEHOLDER = r"\{\{[A-Z][0-9]{1,2}(\.[a-z_]+|\.[0-9]{1,2}){1,4}\}\}"
+_WORD = rf"([A-Za-z'(/&-]|{_PLACEHOLDER})([A-Za-z,.;:'()/&-]|{_PLACEHOLDER})*"
+TEMPLATE_PATTERN = f"^{_WORD}( {_WORD}){{0,{MAX_WORDS - 1}}}$"
 
 
 class Claim(Strict):

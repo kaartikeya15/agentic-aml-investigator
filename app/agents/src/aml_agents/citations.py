@@ -20,6 +20,7 @@ NUMBER_WORDS = re.compile(
     r"|half|double|triple)\b",
     re.IGNORECASE,
 )
+GAP = re.compile(r"\s[.,;:)]|\s$")
 
 
 class UnknownField(Exception):
@@ -37,9 +38,9 @@ def lookup(value: dict[str, Any], path: str) -> Any:
         ):
             current = current[int(part)]
         else:
-            raise UnknownField(f"has no field {path}")
+            raise UnknownField(f"has no field {path}; leave that fact out")
     if current is None:
-        raise UnknownField(f"has no value for {path}")
+        raise UnknownField(f"has no value for {path}; leave that fact out")
     if isinstance(current, dict | list):
         raise UnknownField(f"field {path} is not a single value")
     return current
@@ -117,6 +118,8 @@ def check_claim(claim: Claim, evidence: dict[str, Evidence]) -> tuple[list[str],
         problems.append("has a malformed placeholder; write {{ID.field}}")
     elif any(c.isnumeric() for c in prose):
         problems.append("writes a number directly; use a placeholder instead")
+    if GAP.search(claim.template):
+        problems.append("leaves a gap where a value should be; use a placeholder")
     if word := NUMBER_WORDS.search(prose):
         problems.append(f'writes "{word.group(0)}"; use a placeholder for quantities')
     return problems, text

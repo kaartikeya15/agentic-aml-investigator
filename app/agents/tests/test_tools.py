@@ -125,7 +125,7 @@ def test_media_matches_whole_names_only() -> None:
 
 
 def test_risk_model_matches_code_and_reacts_to_evidence() -> None:
-    model = RiskModel.load(REPO_ROOT / "data/config/risk.v1.json")
+    model = RiskModel.load(REPO_ROOT / "data/config/risk.v2.json")
     log = EvidenceLog()
     calm = risk_features(log.items, "R2", False, False)
     log.add("graph", "follow_money", {}, {"cycle_count": 1})

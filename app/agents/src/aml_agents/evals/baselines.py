@@ -106,7 +106,7 @@ def main() -> None:
         method="predict_proba",
     )[:, 1]
     boosted.fit(matrix(pool), y)
-    risk = RiskModel.load(REPO_ROOT / "data/config/risk.v1.json")
+    risk = RiskModel.load(REPO_ROOT / "data/config/risk.v2.json")
     scores: dict[str, tuple[Array, Array]] = {
         "rule score": (rule_scores(pool, pool), rule_scores(pool, held)),
         "risk score": (

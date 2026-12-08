@@ -72,7 +72,7 @@ async def test_a_case_survives_a_restart_and_is_audited(
     agent: psycopg.Connection,
 ) -> None:
     setup(db.admin_dsn())
-    risk = RiskModel.load(REPO_ROOT / "data/config/risk.v1.json")
+    risk = RiskModel.load(REPO_ROOT / "data/config/risk.v2.json")
     settings = {"auto_close_below": 0.0, "qa_sample_share": 0.0}
     pool = open_pool(db.admin_dsn(), size=2)
     store = Store(pool)

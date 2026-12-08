@@ -9,7 +9,10 @@ signals:
   media_collision: { involved: 0.10, clean: 0.10 }
 invented_listed_people: 600 # added to the real OFAC list; customers match only these
 media_irrelevant_items: 3000
-splits:
-  dev: { size: 50, positives: 15 }
+splits: # drawn in this order, so changing dev can't change eval
+  # The first dev set. By chance, 80% of its true positives had a confirmed sanctions or
+  # news match (26% is typical), so it was too easy. Still drawn, to keep eval the same.
+  retired: { size: 50, positives: 15 }
   eval: { size: 500, positives: 170 }
+  dev: { size: 50, positives: 15, stratify_by_match: true }
 leakage_min_auc_gap: 0.05

@@ -82,7 +82,15 @@ def main() -> None:
     log(f"{sdn.height:,} listed people, {media.height:,} news items")
 
     laundering = laundering_transactions(txns, load_patterns(patterns))
-    labels = assign_splits(label_alerts(alerts, laundering), synthetic)
+    matched = customers.filter(pl.col("sanctions_genuine") | pl.col("media_true_hit"))
+    labels = assign_splits(
+        label_alerts(alerts, laundering).with_columns(
+            pl.col("account_id")
+            .is_in(matched["account_id"].implode())
+            .alias("confirmed_match")
+        ),
+        synthetic,
+    ).drop("confirmed_match")
     by_rule = (
         labels.group_by("rule")
         .agg(pl.len().alias("alerts"), pl.col("true_positive").sum().alias("positives"))

@@ -89,7 +89,7 @@ Code: `app/agents/src/aml_agents/evals/`.
 | Always escalate | 1.000 (0.978–1.000) | 0 | 0.081 (0.068–0.096) |
 | Rule score | 0.988 (0.958–0.997) | 0.053 (0.031–0.077) | 0.085 (0.071–0.101) |
 | Risk score | 0.935 (0.888–0.963) | 0.328 (0.284–0.377) | 0.113 (0.093–0.134) |
-| Gradient-boosted model | 0.959 (0.917–0.980) | 0.306 (0.259–0.351) | 0.112 (0.093–0.133) |
+| Gradient-boosted model | 0.971 (0.933–0.987) | 0.289 (0.239–0.333) | 0.111 (0.092–0.131) |
 
 The baselines use the true news flags, as if screening were perfect, so they are slightly
 generous. The last two are within each other's intervals.

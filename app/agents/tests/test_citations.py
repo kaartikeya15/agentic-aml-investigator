@@ -55,6 +55,7 @@ def test_good_claim_is_rendered_with_formatted_values() -> None:
         ("Funds moved quickly.", ["T9"], "T9, which does not exist"),
         ("Got {{T1.inbound_usd}}.", ["K1"], "without listing it"),
         ("Got {{T9.inbound_usd}}.", ["T1"], "which does not exist"),
+        ("Operating account .", ["T1"], "leaves a gap"),
         ("Got {{T1.nothing}}.", ["T1"], "no field nothing"),
         ("Got {{T1.missing}}.", ["T1"], "no value for missing"),
         ("Got {{T1.cycles.4.first_usd}}.", ["T1"], "no field"),
@@ -84,6 +85,10 @@ def test_using_evidence_in_a_template_cites_it() -> None:
         ("Got 16 payments.", False),
         ("Got {{T1.inbound_usd}} and 5 more.", False),
         ("Got {T1.inbound_usd}.", False),
+        ("Holding account   ", False),
+        ("Holding account .", False),
+        ("The customer (a lawyer) got {{T1.inbound_usd}}.", True),
+        ("and " * 200 + "so on.", False),
         ("Got \u5341\u516d payments.", False),
     ],
 )

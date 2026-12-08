@@ -109,12 +109,18 @@ async def main() -> None:
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("name", help="label for this run, such as the model's name")
     parser.add_argument("--limit", type=int)
-    parser.add_argument("--only", nargs="*", help="run just these dev alert ids")
+    parser.add_argument(
+        "--only", nargs="*", help="run just these alerts, in dev or not"
+    )
     parser.add_argument("--concurrency", type=int, default=1)
     args = parser.parse_args()
 
     manifest = json.loads((REPO_ROOT / "data/manifests/splits.json").read_text())
-    ids: list[str] = [i for i in manifest["dev"] if not args.only or i in args.only]
+    ids: list[str] = args.only or manifest["dev"]
+    if set(ids) & set(manifest["eval"]):
+        raise SystemExit(
+            "Those include eval alerts, which are not for trying things out"
+        )
     ids = ids[: args.limit]
     gate = asyncio.Semaphore(args.concurrency)
     started = time.perf_counter()

@@ -106,6 +106,11 @@ Rules:
 Splits are **account-disjoint**: `dev` and `eval` take at most one alert per account, and
 that account's other alerts are marked `held_out` and not used anywhere.
 
+**`dev` was redrawn on Dec 7.** By chance, 80% of the first set's true positives had a
+confirmed sanctions or news match, against 26% elsewhere, which made it too easy. The new
+set is also stratified by confirmed match (27%). The first set is still drawn before
+`eval`, then marked `held_out`, so `eval` and its hash are unchanged.
+
 Because `eval` oversamples positives, precision and workload reduction are reported
 reweighted to the real positive rate (spec 13).
 

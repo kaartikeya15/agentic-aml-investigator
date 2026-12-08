@@ -1,5 +1,6 @@
 """The whole graph against a fake model server: paths, retry caps, prompts (spec 11)."""
 
+import json
 from typing import Any
 
 import pytest
@@ -14,6 +15,7 @@ from tests.fakes import (
     BAD,
     CONFIRMED,
     FINDINGS,
+    GOOD,
     RULED_OUT,
     FakeServer,
     FakeTools,
@@ -23,7 +25,7 @@ from tests.fakes import (
     sar,
 )
 
-RISK = RiskModel.load(REPO_ROOT / "data/config/risk.v1.json")
+RISK = RiskModel.load(REPO_ROOT / "data/config/risk.v2.json")
 APPROVE = {"action": "approve", "reviewer": "me"}
 
 
@@ -155,6 +157,17 @@ async def test_sar_is_rewritten_at_most_twice() -> None:
     assert server.calls("sar_writer") == 3
     assert (waiting, state["flags"]) == (("human_review",), ["citations failed"])
     assert state["report_text"] is None
+
+
+async def test_rewrite_only_replaces_faulty_sections() -> None:
+    drafts = [{**sar(), "how": BAD}, {**sar(BAD), "how": GOOD}]
+    server = FakeServer(decision=decide("escalate"), sar_writer=drafts)
+    state, _ = await run(server)
+    assert state["report_text"] and not state["flags"]
+    text = server.requests["sar_writer"][1]["messages"][1]["content"]
+    sent = json.loads(text.split("# Input\n\n")[1])
+    assert set(sent["sections_already_done"]) == set(sar()) - {"how"}
+    assert all(p.startswith("how ") for p in sent["fix_these_problems"])
 
 
 async def test_screening_verdicts_reach_the_risk_score_and_decision() -> None:

@@ -101,7 +101,7 @@ template: "Received {{E12.inbound_count}} deposits totalling {{E12.inbound_usd}}
 2. a placeholder refers to evidence that doesn't exist, or to a field that is missing or
    empty (using a placeholder counts as citing it, listed or not);
 3. the template contains a digit or a number word ("twelve", "half") outside a
-   placeholder, or a malformed placeholder.
+   placeholder, a malformed placeholder, or a gap where a value should be ("account .").
 
 Failures go back to `sar_writer` with the list of issues. `Finding.statement` follows the
 same placeholder rule.
@@ -112,13 +112,13 @@ same placeholder rule.
 features (volumes, counterparties, ACH pass-through, loops and chains, declared vs. actual
 volume, the rule) and `screening`'s same-entity judgments. Each feature's contribution can
 be read off. Country, nationality, names and age are never features. Weights are versioned
-(`data/config/risk.v1.json`), fitted on `pool` with `make risk`, and the version is logged
+(`data/config/risk.v2.json`), fitted on `pool` with `make risk`, and the version is logged
 with each case. The score is used for auto-close instead of a confidence reported by the
 LLM, which is poorly calibrated.
 
 **First result** (cross-validated on `pool`, assuming perfect screening judgments): AUC
-0.843, and 30.6% of alerts could be closed at 0.95 recall. Boosted trees on the same
-features reach 0.860 and 31.6%. This is the bar the LLM pipeline is compared against.
+0.843, and 30.9% of alerts could be closed at 0.95 recall. Boosted trees on the same
+features reach 0.863 and 36.7%. This is the bar the LLM pipeline is compared against.
 
 ## Follow-up questions (`ask`)
 
@@ -185,7 +185,7 @@ Checkpointer: `PostgresSaver`. `thread_id = case_id`.
 
 ## Acceptance criteria
 
-- [ ] Graph runs end to end on the `dev` split against a local model on the Mac
+- [x] Graph runs end to end on the `dev` split against a local model on the Mac
 - [ ] Every output passes schema validation, and 100% of rendered claims pass `citation_check`
 - [x] `citation_check` unit tests cover all three failure rules
 - [x] Tests with a fake model server cover every cap in Retries: transport errors, invalid
@@ -238,6 +238,21 @@ positives caught, 23 of 35 false positives closed):
   customers outside `dev`: all 511 planted sanctions matches and 65 of 66 news items right.
 - A report cited news that screening had ruled out → the writer and `citation_check` only
   see confirmed matches.
+
+**Second run** (same 50 alerts, prompts v2): 14 of 15 true positives caught, 12 of them by
+the policy rule, 27 of 35 false positives closed, 19 of 22 reports passed. These 50 were
+unusually easy (spec 10), so expect lower recall on the new `dev` set. The three failed
+reports led to:
+
+- Blocked from writing an account number, the model produced spaces until it was cut off,
+  or left a gap → the `pattern` allows neither, and `citation_check` rejects gaps.
+- It repeated a draft that used fields without a value → a rewrite is told to leave the
+  fact out, isn't shown the faulty sections, and code keeps the sections that passed.
+- Tried and dropped: letting the server generate only placeholders that exist. The model
+  then put a wrong value into the sentence, which passed the check.
+
+All three now pass, but one still has a sentence that misdescribes real numbers (the known
+limit below).
 
 **Step 3, `ask`.** _Week 2, with the API._
 
