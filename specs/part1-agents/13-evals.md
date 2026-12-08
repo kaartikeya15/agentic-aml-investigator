@@ -72,4 +72,24 @@ gate (an experiment may tighten it):
 
 ## Plan
 
-_TBD._
+Code: `app/agents/src/aml_agents/evals/`.
+
+| Step | Module | Status |
+|---|---|---|
+| Metrics with intervals, reweighting | `metrics.py` | done |
+| Baselines (`make baselines`) | `baselines.py` | done |
+| Quality gate | `gate.py` | done |
+| `make eval`: resumable run over `eval`, summary, side-by-side diff | `run.py` | to do |
+| SAR judge and calibration against hand grades | `judge.py` | to do |
+
+**Baseline results on `eval`** (cutoffs chosen on `pool` for 0.95 recall, 95% intervals):
+
+| Baseline | Recall | Workload reduction | Precision |
+|---|---|---|---|
+| Always escalate | 1.000 (0.978–1.000) | 0 | 0.081 (0.068–0.096) |
+| Rule score | 0.988 (0.958–0.997) | 0.053 (0.031–0.077) | 0.085 (0.071–0.101) |
+| Risk score | 0.935 (0.888–0.963) | 0.328 (0.284–0.377) | 0.113 (0.093–0.134) |
+| Gradient-boosted model | 0.959 (0.917–0.980) | 0.306 (0.259–0.351) | 0.112 (0.093–0.133) |
+
+The baselines use the true news flags, as if screening were perfect, so they are slightly
+generous. The last two are within each other's intervals.

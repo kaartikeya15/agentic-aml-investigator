@@ -5,7 +5,7 @@ ENV_FILE := $(abspath $(firstword $(wildcard .env) .env.example))
 COMPOSE := docker compose -f infra/docker/compose.yaml --env-file $(ENV_FILE)
 
 .DEFAULT_GOAL := help
-.PHONY: help setup lint fmt typecheck test check db-up db-down db-reset db-shell spike data risk models llm dev eval
+.PHONY: help setup lint fmt typecheck test check db-up db-down db-reset db-shell spike data risk models llm dev baselines eval
 
 help: ## List targets
 	@grep -E '^[a-z-]+:.*## ' $(MAKEFILE_LIST) | awk -F':.*## ' '{printf "  %-10s %s\n", $$1, $$2}'
@@ -56,6 +56,9 @@ llm: ## Serve the local model on port 8080 (about 7 GB of RAM)
 
 dev: ## Run the 50 dev alerts through the graph: make dev NAME=qwen3.5-9b
 	cd $(AGENTS) && uv run --env-file $(ENV_FILE) python -m aml_agents.dev_run $(NAME) $(ARGS)
+
+baselines: ## Score the LLM-free baselines on the eval split (spec 13)
+	cd $(AGENTS) && uv run --env-file $(ENV_FILE) python -m aml_agents.evals.baselines
 
 eval: ## Run the eval split (spec 13)
 	@echo "make eval: not implemented yet (spec 13)"; exit 1
