@@ -34,13 +34,17 @@ class Evidence(Strict):
 PLACEHOLDER_ID = re.compile(r"\{\{\s*([A-Z]+\d+)\.")
 # Sent to the server, which then can't generate a digit outside a placeholder. Only
 # plain letters and punctuation are allowed, or a model may switch to another script's
-# numerals. A model that wants to write a digit may instead leave a gap, or produce
-# spaces until it runs out of tokens. So words are separated by single spaces, can't
-# start with a comma or full stop, and are limited in number. Not validated here: the
-# citation check does that, with clearer messages.
+# numerals. A model that wants to write a digit may instead leave a gap, produce spaces
+# until it runs out of tokens, or run words together. So words are separated by single
+# spaces, can't start with a comma or full stop, and are limited in number and length.
+# Not validated here: the citation check does that, with clearer messages.
 MAX_WORDS = 90
+MAX_WORD_PARTS = 25
 _PLACEHOLDER = r"\{\{[A-Z][0-9]{1,2}(\.[a-z_]+|\.[0-9]{1,2}){1,4}\}\}"
-_WORD = rf"([A-Za-z'(/&-]|{_PLACEHOLDER})([A-Za-z,.;:'()/&-]|{_PLACEHOLDER})*"
+_WORD = (
+    rf"([A-Za-z'(/&-]|{_PLACEHOLDER})"
+    rf"([A-Za-z,.;:'()/&-]|{_PLACEHOLDER}){{0,{MAX_WORD_PARTS - 1}}}"
+)
 TEMPLATE_PATTERN = f"^{_WORD}( {_WORD}){{0,{MAX_WORDS - 1}}}$"
 
 
@@ -124,17 +128,13 @@ class Decision(Strict):
 
 
 class SarDraft(Strict):
-    """The six questions a SAR narrative answers, read in this order."""
+    """The writer's part of a SAR. Code writes who, when, where and how (`sar.py`)."""
 
-    who: Claim
     what: Claim
-    when: Claim
-    where: Claim
     why: Claim
-    how: Claim
 
     def claims(self) -> list[Claim]:
-        return [self.who, self.what, self.when, self.where, self.why, self.how]
+        return [self.what, self.why]
 
 
 class Review(Strict):

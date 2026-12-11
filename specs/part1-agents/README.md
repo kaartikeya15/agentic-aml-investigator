@@ -107,7 +107,7 @@ trace.
 | `screening` | tools → LLM | fast | Fuzzy-matches the customer against OFAC and searches the news index, then judges whether each hit is really the same entity (DOB, country, context) | `ScreeningResult` + `Evidence[]` |
 | `aggregator` | code | – | Merges and dedupes evidence, computes the versioned `risk_score`, builds the decision bundle | `risk_score` |
 | `decision` | LLM | reasoner | Weighs the findings: close or escalate, typology, cited rationale | `Decision` |
-| `sar_writer` | LLM | writer | Drafts the SAR: who, what, when, where, why, how, with every sentence a cited claim. On a retry it gets the citation issues | `SarDraft` |
+| `sar_writer` | LLM | writer | Explains what is suspicious and why, every sentence a cited claim; code writes who, when, where and how. On a retry it gets the citation issues | `SarDraft` |
 | `citation_check` | code | – | The three failure rules from spec 11, then renders placeholders into final text | `CitationReport` |
 | `close_memo` | code | – | Fills the close template from the decision's rationale | `CloseMemo` |
 | `human_review` | interrupt | – | Waits for approve, edit or override (reason required for override) | `human_action` |
@@ -196,6 +196,7 @@ app/agents/
     schemas.py       Evidence, Claim, Decision, SarDraft, ...
     citations.py     placeholder checks and rendering
     risk.py          versioned risk score (risk_fit.py fits it)
+    sar.py           the SAR's factual sections, written by code
     llm.py           client, prompt layout, repair, call records
     store.py         cases, audit log, checkpoints
     runner.py        start and resume cases

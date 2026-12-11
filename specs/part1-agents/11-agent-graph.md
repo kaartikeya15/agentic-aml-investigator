@@ -74,7 +74,7 @@ interprets the tool output and emits `Finding`s.
 | screening | fuzzy name match against OFAC (rapidfuzz plus transliteration), DOB and country comparison; fuzzy name search of the synthetic news | `ScreeningResult {items[]}`: what each news item says (city, age, activity) and whether name and activity match. Code compares it with the customer and gives the verdict: same / different / unclear. Sanctions verdicts are code only (date of birth, nationality) | 900 |
 | aggregator | merge, dedupe, compute `risk_score` from evidence features | none | – |
 | decision | none | `Decision {rationale: Claim[], typology, action}` | 900 |
-| sar_writer | none | `SarDraft {who, what, when, where, why, how}`, one claim each; read in order they are the narrative | 1500 |
+| sar_writer | none | `SarDraft {what, why}`, one claim each. Code writes who, when, where and how from fixed sentences (`sar.py`) | 1500 |
 | citation_check | code only (below) | `CitationReport {pass, issues[]}` | – |
 | close_memo | template filled from `Decision.rationale` | `CloseMemo {summary, claims: Claim[]}` | – |
 
@@ -253,6 +253,13 @@ reports led to:
 
 All three now pass, but one still has a sentence that misdescribes real numbers (the known
 limit below).
+
+**Writer v3 (Dec 11):** the model writes only *what* is suspicious and *why*. Code writes
+who, when, where and how from fixed sentences that use the same placeholders and check,
+leaving out any whose value is missing, so every total and date is right and sits next
+to the model's reading of it. Code also drops sentences repeated from *what*, and the
+`pattern` stops words running together. On 6 escalations (3 old failures, 3 from the new
+`dev`), all 6 reports passed. One still called a fan-in a fan-out.
 
 **Step 3, `ask`.** _Week 2, with the API._
 

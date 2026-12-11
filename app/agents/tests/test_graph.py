@@ -76,7 +76,14 @@ async def test_escalation_always_waits_for_a_human_then_resumes() -> None:
     server = FakeServer(decision=decide("escalate"))
     state, waiting = await run(server)
     assert waiting == ("human_review",)
-    assert state["report_text"] == " ".join(["Received $500.00."] * 6)
+    assert state["report_text"] == "\n".join(
+        [
+            "Who: Customer type: individual.",
+            "What: Received $500.00.",
+            "Where: Customer location: Narnia City, Elsewhere Land.",
+            "Why: Received $500.00.",
+        ]
+    )
     state, waiting = await run(FakeServer(decision=decide("escalate")), review=APPROVE)
     assert (waiting, state["outcome"]) == ((), "escalated")
 
@@ -160,14 +167,14 @@ async def test_sar_is_rewritten_at_most_twice() -> None:
 
 
 async def test_rewrite_only_replaces_faulty_sections() -> None:
-    drafts = [{**sar(), "how": BAD}, {**sar(BAD), "how": GOOD}]
+    drafts = [{**sar(), "why": BAD}, {**sar(BAD), "why": GOOD}]
     server = FakeServer(decision=decide("escalate"), sar_writer=drafts)
     state, _ = await run(server)
     assert state["report_text"] and not state["flags"]
     text = server.requests["sar_writer"][1]["messages"][1]["content"]
     sent = json.loads(text.split("# Input\n\n")[1])
-    assert set(sent["sections_already_done"]) == set(sar()) - {"how"}
-    assert all(p.startswith("how ") for p in sent["fix_these_problems"])
+    assert set(sent["sections_already_done"]) == set(sar()) - {"why"}
+    assert all(p.startswith("why ") for p in sent["fix_these_problems"])
 
 
 async def test_screening_verdicts_reach_the_risk_score_and_decision() -> None:

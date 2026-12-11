@@ -31,7 +31,7 @@ def claim(template: str, *ids: str) -> Json:
 GOOD = claim("Received {{T1.inbound_usd}}.", "T1")
 BAD = claim("Received $500.", "T1")
 FINDINGS = {"findings": [{**GOOD, "severity": "low"}]}
-SECTIONS = ("who", "what", "when", "where", "why", "how")
+SECTIONS = ("what", "why")
 
 
 def decide(action: str, rationale: Json = GOOD) -> Json:
@@ -138,6 +138,7 @@ class FakeTools:
             add("graph", "follow_money", {}, {"cycle_count": 0})
         else:
             who = {"name": "Zed Secret", "city": "Narnia City", "age": 40}
+            who["country"] = "Elsewhere Land"
             add("identity", "identity", {}, who)
             names = [
                 {"listed_name": "Zed Secret", "dob_match": d, "country_match": True}

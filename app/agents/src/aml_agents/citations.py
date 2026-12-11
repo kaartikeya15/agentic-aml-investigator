@@ -21,6 +21,8 @@ NUMBER_WORDS = re.compile(
     re.IGNORECASE,
 )
 GAP = re.compile(r"\s[.,;:)]|\s$")
+# Longer than any English word, even with punctuation attached.
+RUN_TOGETHER = re.compile(r"[A-Za-z,.;:'()/&$-]{26,}")
 
 
 class UnknownField(Exception):
@@ -120,6 +122,8 @@ def check_claim(claim: Claim, evidence: dict[str, Evidence]) -> tuple[list[str],
         problems.append("writes a number directly; use a placeholder instead")
     if GAP.search(claim.template):
         problems.append("leaves a gap where a value should be; use a placeholder")
+    if RUN_TOGETHER.search(prose):
+        problems.append("runs words together; separate them with spaces")
     if word := NUMBER_WORDS.search(prose):
         problems.append(f'writes "{word.group(0)}"; use a placeholder for quantities')
     return problems, text

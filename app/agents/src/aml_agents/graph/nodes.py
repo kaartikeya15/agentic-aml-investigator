@@ -11,6 +11,7 @@ from aml_agents.citations import check_claims, placeholders
 from aml_agents.graph.state import CaseState, Json
 from aml_agents.llm import LLM, CallContext, LLMFailure, build_messages
 from aml_agents.risk import RiskModel, risk_features
+from aml_agents.sar import fact_sections, report_text
 from aml_agents.schemas import (
     AnalystReport,
     Claim,
@@ -376,8 +377,10 @@ class Nodes:
 
     async def citation_check(self, state: CaseState) -> Update:
         draft = SarDraft(**(state["draft"] or {}))
-        report = check_claims(draft.claims(), confirmed_only(evidence_of(state)))
+        usable = confirmed_only(evidence_of(state))
+        report = check_claims(draft.claims(), usable)
         sections = list(SarDraft.model_fields)
+        written = dict(zip(sections, report.rendered, strict=True))
         issues = [
             {
                 "section": sections[i.claim],
@@ -387,7 +390,9 @@ class Nodes:
         ]
         update: Update = {
             "citation_reports": [{"passed": report.passed, "issues": issues}],
-            "report_text": " ".join(report.rendered) if report.passed else None,
+            "report_text": report_text(fact_sections(usable), written)
+            if report.passed
+            else None,
         }
         if issues and len(state.get("citation_reports", [])) >= MAX_REWRITES:
             update["flags"] = ["citations failed"]
