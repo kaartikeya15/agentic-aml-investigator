@@ -27,6 +27,8 @@ class CaseState(TypedDict, total=False):
     decision: Json | None
     draft: Json | None
     citation_reports: Annotated[list[Json], add]
+    # Sentences with their evidence, so a reader can check each one.
+    report: list[Json] | None
     report_text: str | None
     auto_closed: bool
     qa_flag: bool

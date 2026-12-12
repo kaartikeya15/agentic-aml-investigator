@@ -1,6 +1,6 @@
 # 12 — API (Python) and Investigator UI (TypeScript)
 
-**Status:** draft
+**Status:** approved (Dec 12). API done; UI next.
 
 ## Why
 
@@ -12,17 +12,24 @@ approve, edit or override, with all of it audited.
 
 | Method | Path | Purpose |
 |---|---|---|
-| GET | `/alerts?status=&rule=&qa=&page=` | Alert queue |
+| GET | `/alerts?status=&new=&rule=&qa=&page=` | Alert queue, with each alert's latest case |
 | POST | `/cases/{alert_id}/run` | Start an investigation (interactive priority) |
-| POST | `/batch/runs` | Queue N alerts (batch priority) |
-| GET | `/cases/{id}` | Full case: state, evidence, findings, risk score, decision, draft, citation reports |
-| GET | `/cases/{id}/events` | SSE stream of node start/finish and token streaming for the writer |
-| POST | `/cases/{id}/review` | `{action: approve|edit|override, edited_draft?, reason}` resumes the interrupt |
+| POST | `/batch/runs` | Queue a list of alerts, or N alerts without a case (batch priority) |
+| GET | `/cases/{id}` | Full case: evidence, rendered findings, risk score, decision, the report as sentences with their evidence, citation reports, answers |
+| GET | `/cases/{id}/events` | SSE stream of each finished step, until the case stops running; resumes with `Last-Event-ID` |
+| POST | `/cases/{id}/review` | `{action: approve|edit|override, reviewer, edited_text?, reason}` resumes the interrupt |
 | POST | `/cases/{id}/ask` | Investigator follow-up question (interactive, spec 11 `ask`) |
 | GET | `/cases/{id}/audit` | Ordered audit log |
-| GET | `/metrics` | Prometheus (app-level metrics, spec 23) |
 
-Queue: Postgres-backed (`SELECT … FOR UPDATE SKIP LOCKED`). No Redis.
+Queue: the `app.cases` table itself. `POST …/run` adds a `queued` case; `make worker`
+claims the oldest, interactive first, with `FOR UPDATE SKIP LOCKED`. No Redis. A case a
+stopped worker left running resumes from its checkpoint, and the worker only takes cases
+while the model server answers. Reviews and follow-up questions run in the API.
+
+**Decided on approval:** no word-by-word streaming of the writer (its raw output is JSON
+with placeholders), `/metrics` moves to spec 23, no login (a reviewer name per review; a
+bank would plug in its own sign-in), and the report is stored as sentences with their
+evidence ids, so every sentence can be checked.
 
 ## UI: `app/web` (Next.js and TypeScript)
 
@@ -54,4 +61,12 @@ The TypeScript API client is generated from the FastAPI OpenAPI schema (`openapi
 
 ## Plan
 
-_TBD._
+**Step 1, API (done).** `api/app.py`, `api/models.py`, `worker.py`, `ask.py`,
+`tools/lookup.py`. Tests: `test_api.py` (whole flow with a fake model, needs the local
+database) and `test_ask.py`.
+
+First real run: a case streamed its steps and stopped in review. Asked who received the
+money and whether that account paid anyone else, the model looked the account up by
+itself and answered correctly with cited figures in 18 s.
+
+**Step 2, UI.** _Next._

@@ -5,7 +5,7 @@ ENV_FILE := $(abspath $(firstword $(wildcard .env) .env.example))
 COMPOSE := docker compose -f infra/docker/compose.yaml --env-file $(ENV_FILE)
 
 .DEFAULT_GOAL := help
-.PHONY: help setup lint fmt typecheck test check db-up db-down db-reset db-shell spike data risk models llm dev baselines eval
+.PHONY: help setup lint fmt typecheck test check db-up db-down db-reset db-shell spike data risk models llm api worker dev baselines eval
 
 help: ## List targets
 	@grep -E '^[a-z-]+:.*## ' $(MAKEFILE_LIST) | awk -F':.*## ' '{printf "  %-10s %s\n", $$1, $$2}'
@@ -53,6 +53,12 @@ models: ## Download the pinned local model (about 6 GB)
 
 llm: ## Serve the local model on port 8080 (about 7 GB of RAM)
 	uv run scripts/serve_llm.py $(MODEL)
+
+api: ## Serve the investigator API on port 8000 (spec 12)
+	cd $(AGENTS) && uv run --env-file $(ENV_FILE) uvicorn aml_agents.api.app:app --port 8000
+
+worker: ## Run queued cases against the model server (spec 12)
+	cd $(AGENTS) && uv run --env-file $(ENV_FILE) python -m aml_agents.worker $(ARGS)
 
 dev: ## Run the 50 dev alerts through the graph: make dev NAME=qwen3.5-9b
 	cd $(AGENTS) && uv run --env-file $(ENV_FILE) python -m aml_agents.dev_run $(NAME) $(ARGS)

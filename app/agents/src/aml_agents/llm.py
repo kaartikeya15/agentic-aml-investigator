@@ -23,6 +23,7 @@ PROMPT_VERSIONS = {
     "screening": 2,
     "decision": 2,
     "sar_writer": 3,
+    "ask": 1,
 }
 TRANSPORT_RETRIES = 2  # so 3 attempts; the SDK backs off exponentially with jitter
 Role = Literal["fast", "reasoner", "writer"]

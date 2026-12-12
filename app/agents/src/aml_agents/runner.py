@@ -2,7 +2,6 @@
 
 import asyncio
 import json
-import secrets
 from collections.abc import AsyncIterator
 from contextlib import asynccontextmanager
 from dataclasses import dataclass
@@ -13,11 +12,12 @@ from langgraph.checkpoint.postgres.aio import AsyncPostgresSaver
 from langgraph.types import Command
 from psycopg.conninfo import make_conninfo
 
+from aml_agents.ask import answer_question
 from aml_agents.data import db
 from aml_agents.data.common import REPO_ROOT, load_yaml
 from aml_agents.graph.build import Graph, build_graph
 from aml_agents.graph.nodes import Nodes
-from aml_agents.graph.state import CaseState
+from aml_agents.graph.state import CaseState, Json
 from aml_agents.llm import LLM, Priority, Record
 from aml_agents.risk import RiskModel
 from aml_agents.schemas import Review
@@ -34,6 +34,7 @@ class Runner:
     graph: Graph
     store: Store
     timeouts: dict[str, float]
+    nodes: Nodes
 
     def _config(self, case_id: str) -> RunnableConfig:
         return {
@@ -45,17 +46,28 @@ class Runner:
         self, alert_id: str, priority: Priority = "batch", run_mode: RunMode = "live"
     ) -> str:
         """Run a new case until it needs a person or is finished. Returns its id."""
-        case_id = f"C{alert_id[1:]}-{secrets.token_hex(3)}"
-        await asyncio.to_thread(self.store.create_case, case_id, alert_id)
+        case_id = await asyncio.to_thread(self.store.create_case, alert_id, priority)
+        await self.run(case_id, alert_id, priority, run_mode)
+        return case_id
+
+    async def run(
+        self,
+        case_id: str,
+        alert_id: str,
+        priority: Priority = "batch",
+        run_mode: RunMode = "live",
+    ) -> None:
+        """Run a created case. One that was interrupted resumes from its checkpoint."""
         first: CaseState = {
             "case_id": case_id,
             "alert_id": alert_id,
             "priority": priority,
             "run_mode": run_mode,
         }
+        snapshot = await self.graph.aget_state(self._config(case_id))
         try:
             async with asyncio.timeout(self.timeouts[priority]):
-                await self.graph.ainvoke(first, self._config(case_id))
+                await self._drive(None if snapshot.values else first, case_id)
         except TimeoutError:
             await self._failed(case_id, "timeout", "case time budget used up")
         except Exception as error:
@@ -65,7 +77,19 @@ class Runner:
             snapshot = await self.graph.aget_state(self._config(case_id))
             if snapshot.next:
                 await asyncio.to_thread(self.store.set_status, case_id, "in_review")
-        return case_id
+
+    async def _drive(self, payload: Any, case_id: str) -> None:
+        """Run the graph, writing a `step` to the audit log as each node finishes.
+
+        The API streams these to the screen as progress.
+        """
+        async for update in self.graph.astream(
+            payload, self._config(case_id), stream_mode="updates"
+        ):
+            for node in update:
+                if not node.startswith("__"):
+                    detail = {"node": node}
+                    await asyncio.to_thread(self.store.audit, case_id, "step", detail)
 
     async def _failed(self, case_id: str, status: str, why: str) -> None:
         await asyncio.to_thread(self.store.audit, case_id, status, {"reason": why})
@@ -76,9 +100,31 @@ class Runner:
         snapshot = await self.graph.aget_state(self._config(case_id))
         if snapshot.next != ("human_review",):
             raise ValueError(f"{case_id} is not waiting for review")
+        await asyncio.to_thread(
+            self.store.audit, case_id, "review", review.model_dump()
+        )
         answer: Command[Any] = Command(resume=review.model_dump())
-        await self.graph.ainvoke(answer, self._config(case_id))
+        await self._drive(answer, case_id)
         return await self.state(case_id)
+
+    async def waiting_for(self, case_id: str) -> list[str]:
+        """The nodes the case is paused before, such as `human_review`."""
+        snapshot = await self.graph.aget_state(self._config(case_id))
+        return list(snapshot.next)
+
+    async def ask(self, case_id: str, question: str) -> Json:
+        """Answer a follow-up question. It never changes the case."""
+        state = await self.state(case_id)
+        if not state.get("evidence"):
+            raise ValueError(f"{case_id} has no evidence yet")
+        await asyncio.to_thread(
+            self.store.audit, case_id, "question", {"question": question}
+        )
+        answer = await answer_question(
+            self.nodes.llm, self.nodes.tools, state, question
+        )
+        await asyncio.to_thread(self.store.audit, case_id, "ask", answer)
+        return answer
 
     async def state(self, case_id: str) -> CaseState:
         snapshot = await self.graph.aget_state(self._config(case_id))
@@ -115,7 +161,9 @@ async def open_runner() -> AsyncIterator[Runner]:
             store.finalized,
         )
         async with open_checkpointer(dsn) as saver:
-            yield Runner(build_graph(nodes, saver), store, config["case_timeout_s"])
+            yield Runner(
+                build_graph(nodes, saver), store, config["case_timeout_s"], nodes
+            )
     finally:
         pool.close()
 

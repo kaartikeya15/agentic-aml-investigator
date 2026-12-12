@@ -14,6 +14,7 @@ from aml_agents.citations import check_claims
 from aml_agents.schemas import Claim, Evidence
 
 Values = dict[str, dict[str, Any]]
+Json = dict[str, Any]
 Sentence = tuple[str, str, Callable[[Values], bool] | None]
 ORDER = ("who", "what", "when", "where", "why", "how")
 SENTENCES: list[Sentence] = [
@@ -98,11 +99,11 @@ FIELD = re.compile(r"\{(\w+)\.([\w.]+)\}")
 SENTENCE_END = re.compile(r"(?<=[.!?])\s+")
 
 
-def fact_sections(evidence: Sequence[Evidence]) -> dict[str, list[str]]:
-    """Rendered fact sentences by section. Only sentences that pass the check."""
+def fact_sentences(evidence: Sequence[Evidence]) -> list[Json]:
+    """Rendered fact sentences that pass the check, with their evidence."""
     ids = {e.tool: e.evidence_id for e in evidence}
     values: Values = {e.tool: e.value for e in evidence}
-    sections: dict[str, list[str]] = {}
+    found: list[Json] = []
     for section, text, applies in SENTENCES:
         tools = {tool for tool, _ in FIELD.findall(text)}
         if not tools <= ids.keys() or (applies and not applies(values)):
@@ -111,21 +112,53 @@ def fact_sections(evidence: Sequence[Evidence]) -> dict[str, list[str]]:
         claim = Claim(template=template, evidence_ids=sorted(ids[t] for t in tools))
         report = check_claims([claim], evidence)
         if report.passed:
-            sections.setdefault(section, []).append(report.rendered[0])
-    return sections
+            found.append(sentence(section, report.rendered[0], claim, "code"))
+    return found
 
 
-def report_text(facts: dict[str, list[str]], written: dict[str, str]) -> str:
-    """The whole narrative, one paragraph per section in the usual order.
+def sentence(section: str, text: str, claim: Claim, written_by: str) -> Json:
+    return {
+        "section": section,
+        "text": text,
+        "evidence_ids": claim.evidence_ids,
+        "written_by": written_by,
+    }
 
-    A sentence the writer already used in an earlier section is left out, unless
-    that would leave the section empty.
+
+def split_claims(
+    section: str, claims: Sequence[Claim], rendered: Sequence[str]
+) -> list[Json]:
+    """The model's claims as single sentences, each keeping its claim's evidence."""
+    return [
+        sentence(section, part, claim, "model")
+        for claim, text in zip(claims, rendered, strict=True)
+        for part in SENTENCE_END.split(text.strip())
+        if part
+    ]
+
+
+def assemble(sentences: Sequence[Json]) -> list[Json]:
+    """Sentences in the usual section order.
+
+    A sentence already used in an earlier section is left out, unless that would
+    leave its section empty.
     """
-    parts = {k: " ".join(v) for k, v in facts.items()}
+    kept: list[Json] = []
     seen: set[str] = set()
     for section in ORDER:
-        if section in written:
-            kept = [s for s in SENTENCE_END.split(written[section]) if s not in seen]
-            seen.update(kept)
-            parts[section] = " ".join(kept) or written[section]
-    return "\n".join(f"{k.capitalize()}: {parts[k]}" for k in ORDER if parts.get(k))
+        mine = [s for s in sentences if s["section"] == section]
+        new = [s for s in mine if s["text"] not in seen]
+        seen.update(s["text"] for s in mine)
+        kept += new or mine
+    return kept
+
+
+def as_text(report: Sequence[Json]) -> str:
+    """One paragraph per section, such as "Who: ..."."""
+    paragraphs: dict[str, list[str]] = {}
+    for s in report:
+        paragraphs.setdefault(s["section"], []).append(s["text"])
+    return "\n".join(
+        f"{section.capitalize()}: {' '.join(texts)}"
+        for section, texts in paragraphs.items()
+    )

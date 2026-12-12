@@ -126,9 +126,9 @@ An investigator can ask a follow-up about an open case, e.g. "show me the 3-hop 
 account X". The `ask` node (reasoner, `max_tokens` 600) works on the case's checkpointed
 state:
 
-1. The LLM returns either an answer or one tool request (`{tool, args}`) from a fixed
-   allow-list (the analyst tools above). Python validates and runs it, adding new
-   `Evidence` to the case. At most 3 tool requests per question.
+1. The LLM returns either an answer or one lookup (`{tool, account}`) from a fixed
+   list: `payments_with`, `account_activity`, `path_to`. Python checks the account and runs
+   it, adding new `Evidence` to the answer. At most 3 lookups per question.
 2. The answer is `Claim[]` and goes through `citation_check`.
 3. The question, tool calls and answer are written to the audit log.
 
@@ -191,7 +191,7 @@ Checkpointer: `PostgresSaver`. `thread_id = case_id`.
 - [x] Tests with a fake model server cover every cap in Retries: transport errors, invalid
       output, failed citations, an analyst failing (no auto-close)
 - [x] Interrupt and resume works across process restarts (checkpoint in Postgres)
-- [ ] `ask` answers a follow-up with cited claims and writes it to the audit log
+- [x] `ask` answers a follow-up with cited claims and writes it to the audit log
 - [x] Prompt files follow the layout in contract §3; a unit test asserts byte-stable prefixes
 - [x] `bench` mode writes request traces in the format of contract §6
 
@@ -261,7 +261,9 @@ to the model's reading of it. Code also drops sentences repeated from *what*, an
 `pattern` stops words running together. On 6 escalations (3 old failures, 3 from the new
 `dev`), all 6 reports passed. One still called a fan-in a fan-out.
 
-**Step 3, `ask`.** _Week 2, with the API._
+**Step 3, `ask` (done).** `ask.py`. Lookups: `payments_with`, `account_activity`,
+`path_to` (`tools/lookup.py`), each about an account the model names, which code checks
+first. Answers are stored in the audit log and never change the case.
 
 **Known limit:** the citation check proves that a number is real and cited. It can't
 prove that the sentence describes it correctly, such as calling a median an average.

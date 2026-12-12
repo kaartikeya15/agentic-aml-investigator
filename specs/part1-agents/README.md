@@ -197,6 +197,9 @@ app/agents/
     citations.py     placeholder checks and rendering
     risk.py          versioned risk score (risk_fit.py fits it)
     sar.py           the SAR's factual sections, written by code
+    ask.py           follow-up questions (lookups in tools/lookup.py)
+    api/             app.py (FastAPI), models.py (request and response shapes)
+    worker.py        make worker: runs queued cases
     llm.py           client, prompt layout, repair, call records
     store.py         cases, audit log, checkpoints
     runner.py        start and resume cases

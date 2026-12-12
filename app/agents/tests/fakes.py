@@ -10,6 +10,7 @@ import httpx2 as httpx
 from aml_agents.graph.nodes import Gather
 from aml_agents.llm import LLM, Record
 from aml_agents.tools.base import EvidenceLog
+from aml_agents.tools.lookup import LookupName
 
 Json = dict[str, Any]
 CONFIG: Json = {
@@ -46,6 +47,10 @@ def sar(text: Json = GOOD) -> Json:
     return dict.fromkeys(SECTIONS, text)
 
 
+def answer(*claims: Json, lookup: Json | None = None) -> Json:
+    return {"lookup": lookup, "answer": list(claims) if claims or lookup else [GOOD]}
+
+
 def news(index: int, city: str | None = "Narnia City") -> Json:
     """A reading of a news item. Narnia City is where the fake customer lives."""
     return {
@@ -75,6 +80,7 @@ class FakeServer:
             "screening": {"items": []},
             "decision": decide("close"),
             "sar_writer": sar(),
+            "ask": answer(),
             **answers,
         }
         self.requests: dict[str, list[Json]] = defaultdict(list)
@@ -123,6 +129,14 @@ class FakeTools:
     ) -> None:
         self.listed = listed
         self.news = news
+
+    async def lookup(
+        self, tool: LookupName, account: str, alert_id: str, log: EvidenceLog
+    ) -> str | None:
+        if account != "B2":
+            return f"there is no account {account}"
+        log.add("txn", tool, {}, {"account": account, "sent_to_usd": 250.0})
+        return None
 
     def alert(self, alert_id: str) -> Json:
         return {"rule": "R2", "window_start": "2022-09-01", "window_end": "2022-09-04"}

@@ -84,7 +84,8 @@ async def test_a_case_survives_a_restart_and_is_audited(
             llm.on_record = recorder(store)
             nodes = Nodes(llm, FakeTools(), risk, settings, store.finalized)
             async with open_checkpointer(db.admin_dsn()) as saver:
-                runner = Runner(build_graph(nodes, saver), store, {"batch": 30})
+                graph = build_graph(nodes, saver)
+                runner = Runner(graph, store, {"batch": 30}, nodes)
                 if step == "start":
                     case_id = await runner.start("Atest")
                 else:
@@ -98,7 +99,9 @@ async def test_a_case_survives_a_restart_and_is_audited(
                 "SELECT event FROM app.audit_log WHERE case_id = %s ORDER BY id",
                 (case_id,),
             ).fetchall()
-            assert [e for (e,) in events] == ["llm_call"] * 4 + ["finalized"]
+            names = [e for (e,) in events if e != "step"]
+            expected = ["running", *["llm_call"] * 4, "review", "finalized"]
+            assert names == expected
             for change in (
                 "DELETE FROM app.audit_log",
                 "UPDATE app.audit_log SET event=''",

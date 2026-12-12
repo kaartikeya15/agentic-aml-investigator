@@ -1,11 +1,14 @@
-"""Cases, the append-only audit log and Postgres-backed tools.
+"""Cases, the queue, the append-only audit log and Postgres-backed tools.
 
 These live in the `app` schema, so rebuilding the dataset with `make data` keeps them.
+The queue is the cases table itself: the worker claims the oldest `queued` case, with
+interactive ones first, using `FOR UPDATE SKIP LOCKED` (spec 12).
 """
 
 import asyncio
 import json
-from typing import Any
+import secrets
+from typing import Any, Literal
 
 from langgraph.checkpoint.postgres import PostgresSaver
 from psycopg import sql
@@ -15,6 +18,7 @@ from psycopg_pool import ConnectionPool
 from aml_agents.data import db
 from aml_agents.graph.nodes import Gather
 from aml_agents.graph.state import CaseState, Json
+from aml_agents.tools import lookup as lookups
 from aml_agents.tools import network, screening, txn
 from aml_agents.tools.base import Connection, EvidenceLog, connect, get_alert
 
@@ -37,6 +41,22 @@ CREATE TABLE IF NOT EXISTS app.audit_log (
   detail jsonb NOT NULL
 );
 CREATE INDEX IF NOT EXISTS audit_log_case ON app.audit_log (case_id, id);
+ALTER TABLE app.cases ADD COLUMN IF NOT EXISTS priority text NOT NULL DEFAULT 'batch';
+ALTER TABLE app.cases DROP CONSTRAINT IF EXISTS cases_status_check;
+ALTER TABLE app.cases ADD CONSTRAINT cases_status_check CHECK (status IN
+  ('queued', 'running', 'in_review', 'closed', 'escalated', 'error', 'timeout'));
+CREATE INDEX IF NOT EXISTS cases_alert ON app.cases (alert_id, created_at);
+CREATE INDEX IF NOT EXISTS cases_queue ON app.cases (created_at)
+  WHERE status = 'queued';
+"""
+CLAIM = """
+UPDATE app.cases SET status = 'running', updated_at = now()
+WHERE case_id = (
+  SELECT case_id FROM app.cases WHERE status = 'queued'
+  ORDER BY priority = 'interactive' DESC, created_at, case_id
+  LIMIT 1 FOR UPDATE SKIP LOCKED
+)
+RETURNING case_id, alert_id, priority
 """
 SEARCH_PATH = "-c search_path=app,public"
 
@@ -71,13 +91,38 @@ class Store:
     def __init__(self, pool: ConnectionPool[Connection]) -> None:
         self.pool = pool
 
-    def create_case(self, case_id: str, alert_id: str) -> None:
+    def create_case(
+        self,
+        alert_id: str,
+        priority: str = "batch",
+        status: Literal["queued", "running"] = "running",
+    ) -> str:
+        case_id = f"C{alert_id[1:]}-{secrets.token_hex(3)}"
         with self.pool.connection() as conn:
             conn.execute(
-                "INSERT INTO app.cases (case_id, alert_id, status) "
-                "VALUES (%s, %s, 'running')",
-                (case_id, alert_id),
+                "INSERT INTO app.cases (case_id, alert_id, status, priority) "
+                "VALUES (%s, %s, %s, %s)",
+                (case_id, alert_id, status, priority),
             )
+        self.audit(case_id, status, {"alert_id": alert_id, "priority": priority})
+        return case_id
+
+    def claim(self) -> Json | None:
+        """The next queued case, now marked running, or None."""
+        with self.pool.connection() as conn:
+            job = conn.execute(CLAIM).fetchone()
+        if job:
+            self.audit(job["case_id"], "running", {})
+        return job
+
+    def requeue_running(self) -> list[str]:
+        """Cases a stopped worker left running. They resume from their checkpoint."""
+        with self.pool.connection() as conn:
+            rows = conn.execute(
+                "UPDATE app.cases SET status = 'queued', updated_at = now() "
+                "WHERE status = 'running' RETURNING case_id"
+            ).fetchall()
+        return [r["case_id"] for r in rows]
 
     def set_status(self, case_id: str, status: str, qa_flag: bool = False) -> None:
         with self.pool.connection() as conn:
@@ -121,6 +166,23 @@ class PostgresTools:
 
     async def gather(self, group: Gather, alert_id: str, log: EvidenceLog) -> None:
         await asyncio.to_thread(self._gather, group, alert_id, log)
+
+    async def lookup(
+        self, tool: lookups.LookupName, account: str, alert_id: str, log: EvidenceLog
+    ) -> str | None:
+        return await asyncio.to_thread(self._lookup, tool, account, alert_id, log)
+
+    def _lookup(
+        self, tool: lookups.LookupName, account: str, alert_id: str, log: EvidenceLog
+    ) -> str | None:
+        with self.pool.connection() as conn:
+            alert = get_alert(conn, alert_id)
+            try:
+                lookups.check_account(conn, alert, account)
+            except lookups.UnknownAccount as error:
+                return str(error)
+            lookups.LOOKUPS[tool](conn, alert, account, log)
+        return None
 
     def _gather(self, group: Gather, alert_id: str, log: EvidenceLog) -> None:
         with self.pool.connection() as conn:

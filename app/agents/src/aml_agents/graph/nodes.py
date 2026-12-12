@@ -11,7 +11,7 @@ from aml_agents.citations import check_claims, placeholders
 from aml_agents.graph.state import CaseState, Json
 from aml_agents.llm import LLM, CallContext, LLMFailure, build_messages
 from aml_agents.risk import RiskModel, risk_features
-from aml_agents.sar import fact_sections, report_text
+from aml_agents.sar import as_text, assemble, fact_sentences, split_claims
 from aml_agents.schemas import (
     AnalystReport,
     Claim,
@@ -23,6 +23,7 @@ from aml_agents.schemas import (
     ScreeningResult,
 )
 from aml_agents.tools.base import EvidenceLog
+from aml_agents.tools.lookup import LookupName
 from aml_agents.tools.screening import (
     news_verdict,
     normalize,
@@ -46,6 +47,12 @@ class Tools(Protocol):
     def alert(self, alert_id: str) -> Json: ...
 
     async def gather(self, group: Gather, alert_id: str, log: EvidenceLog) -> None: ...
+
+    async def lookup(
+        self, tool: LookupName, account: str, alert_id: str, log: EvidenceLog
+    ) -> str | None:
+        """Add a follow-up lookup's evidence to `log`, or return why it couldn't run."""
+        ...
 
 
 def dump(evidence: Sequence[Evidence]) -> list[Json]:
@@ -322,9 +329,15 @@ class Nodes:
         """Code only: the memo is the decision's checked rationale."""
         decision = state["decision"]
         assert decision is not None
-        lines = [f"- {text}" for text in decision["rendered"]]
+        claims = [Claim(**c) for c in decision["rationale"]]
+        report = split_claims("why", claims, decision["rendered"])
+        lines = [f"- {s['text']}" for s in report]
         memo = "\n".join(["Recommended: close. No suspicious activity found.", *lines])
-        return {"report_text": memo, "auto_closed": self._can_auto_close(state)}
+        return {
+            "report": report,
+            "report_text": memo,
+            "auto_closed": self._can_auto_close(state),
+        }
 
     def _can_auto_close(self, state: CaseState) -> bool:
         below = state["risk_score"] < self.config["auto_close_below"]
@@ -380,7 +393,14 @@ class Nodes:
         usable = confirmed_only(evidence_of(state))
         report = check_claims(draft.claims(), usable)
         sections = list(SarDraft.model_fields)
-        written = dict(zip(sections, report.rendered, strict=True))
+        written = [
+            s
+            for section, claim, text in zip(
+                sections, draft.claims(), report.rendered, strict=True
+            )
+            for s in split_claims(section, [claim], [text])
+        ]
+        sentences = assemble([*fact_sentences(usable), *written])
         issues = [
             {
                 "section": sections[i.claim],
@@ -390,9 +410,8 @@ class Nodes:
         ]
         update: Update = {
             "citation_reports": [{"passed": report.passed, "issues": issues}],
-            "report_text": report_text(fact_sections(usable), written)
-            if report.passed
-            else None,
+            "report": sentences if report.passed else None,
+            "report_text": as_text(sentences) if report.passed else None,
         }
         if issues and len(state.get("citation_reports", [])) >= MAX_REWRITES:
             update["flags"] = ["citations failed"]
