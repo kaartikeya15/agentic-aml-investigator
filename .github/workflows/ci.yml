@@ -96,6 +96,8 @@ jobs:
     steps:
       - uses: actions/checkout@v7
       - uses: pnpm/action-setup@v6
+        with:
+          package_json_file: app/web/package.json # `uses` ignores working-directory
       - uses: actions/setup-node@v7
         with:
           node-version: 22
