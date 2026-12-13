@@ -1,6 +1,21 @@
-# Local development stack (spec 12, spec 20). Services are added as they are built:
-# api, worker and web in weeks 1-2.
+# Local stack (spec 12): `make up` starts postgres, api, worker and web.
+# The model runs on the host (`make llm`), where it can use the Mac's GPU; the containers
+# reach it through host.docker.internal.
 name: aml-investigator
+
+# The api and the worker share one image, built once by the api service.
+x-agents: &agents
+  image: aml-investigator-agents
+  environment:
+    DATABASE_URL: postgresql://${POSTGRES_USER:-aml}:${POSTGRES_PASSWORD:-aml-dev-only}@postgres:5432/${POSTGRES_DB:-aml}
+    AML_LLM_URL: ${AML_LLM_URL:-http://host.docker.internal:8080/v1}
+    AML_WEB_ORIGINS: http://localhost:3000
+  extra_hosts:
+    - "host.docker.internal:host-gateway"
+  depends_on:
+    postgres:
+      condition: service_healthy
+  restart: unless-stopped
 
 services:
   postgres:
@@ -19,6 +34,43 @@ services:
       interval: 5s
       timeout: 3s
       retries: 10
+
+  api:
+    <<: *agents
+    build:
+      context: ../..
+      dockerfile: infra/docker/agents.Dockerfile
+    ports:
+      - "127.0.0.1:8000:8000"
+    healthcheck:
+      test:
+        - CMD
+        - python
+        - -c
+        - import urllib.request; urllib.request.urlopen('http://localhost:8000/openapi.json')
+      interval: 5s
+      timeout: 3s
+      retries: 20
+
+  worker:
+    <<: *agents
+    pull_policy: never # built by the api service
+    command: ["python", "-m", "aml_agents.worker"]
+    depends_on:
+      api:
+        condition: service_healthy
+
+  web:
+    build:
+      context: ../..
+      dockerfile: infra/docker/web.Dockerfile
+    image: aml-investigator-web
+    ports:
+      - "127.0.0.1:3000:3000"
+    depends_on:
+      api:
+        condition: service_healthy
+    restart: unless-stopped
 
 volumes:
   pgdata:

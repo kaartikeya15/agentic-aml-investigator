@@ -2,6 +2,7 @@
 
 import asyncio
 import json
+import os
 from collections.abc import AsyncIterator
 from contextlib import asynccontextmanager
 from dataclasses import dataclass
@@ -14,7 +15,7 @@ from psycopg.conninfo import make_conninfo
 
 from aml_agents.ask import answer_question
 from aml_agents.data import db
-from aml_agents.data.common import REPO_ROOT, load_yaml
+from aml_agents.data.common import REPO_ROOT, Config, load_yaml
 from aml_agents.graph.build import Graph, build_graph
 from aml_agents.graph.nodes import Nodes
 from aml_agents.graph.state import CaseState, Json
@@ -27,6 +28,15 @@ RECURSION_LIMIT = 25
 CONFIG = REPO_ROOT / "app" / "agents" / "config"
 TRACES = REPO_ROOT / "data" / "traces"
 RunMode = Literal["eval", "bench", "live"]
+
+
+def models_config() -> Config:
+    """`models.yaml`. `AML_LLM_URL` points every role at one other server (Docker)."""
+    config = load_yaml(CONFIG / "models.yaml")
+    if url := os.environ.get("AML_LLM_URL"):
+        for role in config["roles"].values():
+            role["base_url"] = url
+    return config
 
 
 @dataclass
@@ -154,7 +164,7 @@ async def open_runner() -> AsyncIterator[Runner]:
     try:
         store = Store(pool)
         nodes = Nodes(
-            LLM(load_yaml(CONFIG / "models.yaml"), recorder(store)),
+            LLM(models_config(), recorder(store)),
             PostgresTools(pool),
             RiskModel.load(risk_path),
             config,

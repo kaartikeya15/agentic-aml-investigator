@@ -10,8 +10,7 @@ import asyncio
 import logging
 import urllib.request
 
-from aml_agents.data.common import load_yaml
-from aml_agents.runner import CONFIG, Runner, open_runner
+from aml_agents.runner import Runner, models_config, open_runner
 
 IDLE_S = 1.0
 log = logging.getLogger("aml_agents.worker")
@@ -19,7 +18,7 @@ log = logging.getLogger("aml_agents.worker")
 
 def model_ready() -> bool:
     """Whether every model server answers. llama.cpp says 503 while loading."""
-    roles = load_yaml(CONFIG / "models.yaml")["roles"].values()
+    roles = models_config()["roles"].values()
     for base_url in {r["base_url"] for r in roles}:
         try:
             with urllib.request.urlopen(f"{base_url}/models", timeout=5):

@@ -1,0 +1,16 @@
+# Docker builds use the repo root as context; send only what the images need.
+**/.venv
+**/node_modules
+**/.next
+**/__pycache__
+**/.pytest_cache
+**/.mypy_cache
+**/.ruff_cache
+.git
+.env
+data/raw
+data/traces
+data/*.parquet
+models
+results
+*.gguf

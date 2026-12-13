@@ -1,7 +1,7 @@
 # AML Investigator
 
 <!-- progress:start -->
-**Progress:** `█████████░░░░░░░░░░░` **46%** (11/24 roadmap tasks)
+**Progress:** `███████████░░░░░░░░░` **54%** (13/24 roadmap tasks)
 
 <details><summary>By week</summary>
 
@@ -9,7 +9,7 @@
 |---|---|
 | Week 0 (Dec 5–7): Specs and data spike | `█████████░` 7/8 |
 | Week 1 (Dec 8–14): Data and agent core (Part 1) | `██████████` 3/3 |
-| Week 2 (Dec 15–21): Product and evals (Part 1) · Baseline (Part 2) | `█░░░░░░░░░` 1/7 |
+| Week 2 (Dec 15–21): Product and evals (Part 1) · Baseline (Part 2) | `████░░░░░░` 3/7 |
 | Week 3 (Dec 22–28): Optimization (Part 2) | `░░░░░░░░░░` 0/3 |
 | Week 4 (Dec 29–Jan 4): Ship it | `░░░░░░░░░░` 0/3 |
 
@@ -68,6 +68,21 @@ A spec is the source of truth. If the code needs to differ, change the spec firs
 
 Decision records are in `docs/decisions/`. Start with `001-simplify-scope.md`.
   - `specs/part2-infra/23-observability.md`: traces, metrics, dashboards
+
+## Run it locally
+
+Needs Docker, [uv](https://docs.astral.sh/uv/) and the HI-Small data (spec 10).
+
+```bash
+make db-up && make data   # once: the database, alerts and synthetic customers
+make models               # once: the local model (about 6 GB)
+make llm                  # serve the model on the host (about 7 GB of RAM)
+make up                   # postgres, api, worker and web in Docker
+```
+
+Then open http://localhost:3000. The API and its docs are at http://localhost:8000/docs.
+For development, `make api`, `make worker` and `make web` run the same three outside
+Docker, with reloading.
 
 ## Status
 

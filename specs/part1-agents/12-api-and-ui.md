@@ -1,6 +1,6 @@
 # 12 — API (Python) and Investigator UI (TypeScript)
 
-**Status:** approved (Dec 12). API done; UI next.
+**Status:** approved (Dec 12). Built Dec 13: API, worker, screen and Docker Compose.
 
 ## Why
 
@@ -53,11 +53,11 @@ The TypeScript API client is generated from the FastAPI OpenAPI schema (`openapi
 
 ## Acceptance criteria
 
-- [ ] From the UI an investigator can run a case, watch progress, inspect every claim's
+- [x] From the UI an investigator can run a case, watch progress, inspect every claim's
       evidence, ask a follow-up, and approve or edit or override
-- [ ] An override with a reason is persisted and visible in the audit tab
-- [ ] Type-safe client generated from OpenAPI, with no hand-written request types
-- [ ] Docker Compose brings up postgres, api, worker and web with one command
+- [x] An override with a reason is persisted and visible in the audit tab
+- [x] Type-safe client generated from OpenAPI, with no hand-written request types
+- [x] Docker Compose brings up postgres, api, worker and web with one command
 
 ## Plan
 
@@ -69,4 +69,26 @@ First real run: a case streamed its steps and stopped in review. Asked who recei
 money and whether that account paid anyone else, the model looked the account up by
 itself and answered correctly with cited figures in 18 s.
 
-**Step 2, UI.** _Next._
+**Step 2, UI (done).** Next.js 16 in `app/web`, talking to the API from the browser.
+`make openapi` writes the API's schema to `app/web/src/api/openapi.json` and generates
+`src/api/schema.ts` from it; `test_openapi.py` fails if the committed schema is stale.
+
+- `components/AlertQueue.tsx`: filters kept in the URL, Investigate, Run batch.
+- `components/CaseScreen.tsx`: alert and recommendation, live run steps (SSE), the report
+  as sentence chips marked `code` or `AI`, analyst findings, history.
+- `components/Evidence.tsx`: tabs; a clicked sentence highlights its evidence and opens
+  its tab. Lookups made by follow-up questions join the evidence.
+- `components/Actions.tsx`: approve, edit, override (a reason is required), and the ask
+  box. The reviewer's name is remembered in the browser.
+- `lib/format.ts`: labels and number formats, unit-tested with vitest.
+
+Docker: `make up` builds one image for api and worker and one for web. The model stays
+on the host, where it can use the Mac's GPU; containers reach it at
+`host.docker.internal:8080` through `AML_LLM_URL`.
+
+First run through the screen, in Docker: an alert went from Investigate to review in
+54 s, a follow-up question was answered in 14 s, and an override with a reason showed up
+in the history. The answer misread the counterparty table (it read money the customer
+received from an account as money sent to it), the same kind of error as calling fan-in
+"fan-out": the evidence chips make it quick to catch, and spec 13's judge should count
+it.

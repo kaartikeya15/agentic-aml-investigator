@@ -20,8 +20,8 @@ Part 2 can start on the local llama.cpp endpoint before the agents are finished.
 
 ## Week 2 (Dec 15–21): Product and evals (Part 1) · Baseline (Part 2)
 - [x] Spec 11: `ask` node
-- [ ] TypeScript (pnpm) toolchain and `app/web` scaffold
-- [ ] Spec 12: API, worker, Next.js case view with evidence chips, ask box and review flow
+- [x] TypeScript (pnpm) toolchain and `app/web` scaffold
+- [x] Spec 12: API, worker, Next.js case view with evidence chips, ask box and review flow
 - [ ] Spec 13: eval harness, baselines and first quality numbers
 - [ ] Spec 20: GPU baseline deployment; spec 23: local observability stack
 - [ ] Spec 21: harness smoke-tested locally (W1, W4)
