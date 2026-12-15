@@ -9,6 +9,8 @@ from typing import Any
 from aml_agents.schemas import Evidence
 from aml_agents.tools.base import Alert, Connection, EvidenceLog
 
+MANY = 10  # `r3_fan_in_out.min_counterparties` in data/config/rules.yaml
+
 # Both sides of the account's transactions, without transfers to itself.
 LEGS = """
 WITH legs AS (
@@ -56,6 +58,10 @@ def window_aggregates(conn: Connection, alert: Alert, log: EvidenceLog) -> Evide
         FROM legs""",
         alert.params,
     )
+    value["counterparty_pattern"] = counterparty_pattern(
+        value["sender_count"], value["recipient_count"]
+    )
+    value["money_pattern"] = money_pattern(value["inbound_usd"], value["outbound_usd"])
     value["alert_start_date"] = alert.window_start.date()
     value["alert_end_date"] = alert.window_end.date()
     return log.add("txn", "window_aggregates", _ref(alert), value)
@@ -107,6 +113,28 @@ def hold_hours(legs: Iterable[tuple[datetime, float, bool]]) -> float | None:
                 usd -= left
                 waiting.popleft()
     return round(median(held), 1) if held else None
+
+
+def counterparty_pattern(senders: int, recipients: int) -> str:
+    """Words for how many accounts are on each side. "Many" is rule R3's threshold."""
+    if senders >= MANY and recipients >= MANY:
+        return "many senders and many recipients"
+    if senders >= MANY:
+        return "many senders and few or no recipients: fan-in, not fan-out"
+    if recipients >= MANY:
+        return "few or no senders and many recipients: fan-out, not fan-in"
+    return "few senders and few recipients: neither fan-in nor fan-out"
+
+
+def money_pattern(inbound: float, outbound: float) -> str:
+    """Words for all money in against all money out, whatever the payment type."""
+    if not inbound or not outbound:
+        return "money only went out" if outbound else "money only came in"
+    if outbound > 1.3 * inbound:
+        return "much more money went out than came in"
+    if outbound >= 0.7 * inbound:
+        return "about as much money went out as came in"
+    return "much more money came in than went out"
 
 
 def relay_pattern(inbound: float, outbound: float) -> str:

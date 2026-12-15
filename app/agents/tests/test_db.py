@@ -11,7 +11,7 @@ from aml_agents.risk import RiskModel
 from aml_agents.runner import Runner, open_checkpointer, recorder
 from aml_agents.schemas import Review
 from aml_agents.store import Store, open_pool, setup
-from aml_agents.tools import network, screening, txn
+from aml_agents.tools import lookup, network, screening, txn
 from aml_agents.tools.base import EvidenceLog, connect, get_alert
 from tests.fakes import FakeServer, FakeTools, decide
 
@@ -66,6 +66,14 @@ def test_every_tool_runs_as_the_agent_role(agent: psycopg.Connection) -> None:
             screening.run_all(conn, alert, index, log)
             found = [e.evidence_id for e in log.items]
             assert " ".join(found) == "T1 K1 T2 T3 T4 K2 G1 G2 G3 I1 S1 M1"
+            # The facts for follow-up questions must agree with the case's own.
+            facts = lookup.who_paid_whom(conn, alert, log).value
+            totals, window = log.items[0].value, facts["in_alert_period"]
+            assert window["customer_paid_usd"] == pytest.approx(totals["outbound_usd"])
+            assert window["accounts_customer_paid_count"] == totals["recipient_count"]
+            assert window["accounts_that_paid_customer_count"] == totals["sender_count"]
+            recipient = facts["biggest_recipient_in_alert_period"]
+            assert isinstance(recipient, str) == (totals["recipient_count"] == 0)
 
 
 async def test_a_case_survives_a_restart_and_is_audited(

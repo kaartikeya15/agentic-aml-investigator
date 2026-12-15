@@ -5,6 +5,7 @@ from typing import Any
 
 from aml_agents.ask import MAX_LOOKUPS, answer_question
 from aml_agents.graph.state import CaseState
+from aml_agents.schemas import Evidence
 from aml_agents.tools.base import EvidenceLog
 from tests.fakes import BAD, FakeServer, FakeTools, answer, claim
 
@@ -45,12 +46,33 @@ async def test_answer_from_the_evidence_is_rendered_and_cited() -> None:
 
 
 async def test_a_lookup_adds_evidence_the_answer_can_cite() -> None:
-    uses_lookup = answer(claim("Sent {{T2.sent_to_usd}} to it.", "T2"))
+    uses_lookup = answer(claim("Sent {{T2.customer_paid_usd}} to it.", "T2"))
     server = FakeServer(ask=[answer(lookup=LOOKUP), uses_lookup])
     result = await ask(server)
     assert [s["text"] for s in result["answer"]] == ["Sent $250.00 to it."]
     assert result["lookups"] == [{**LOOKUP, "problem": None}]
     assert [e["evidence_id"] for e in result["evidence"]] == ["T2"]
+
+
+async def test_an_answer_must_use_what_was_looked_up() -> None:
+    wrong = answer()  # cites T1 only
+    right = answer(claim("Sent {{T2.customer_paid_usd}} to it.", "T2"))
+    server = FakeServer(ask=[answer(lookup=LOOKUP), wrong, right])
+    assert (await ask(server))["answer"][0]["evidence_ids"] == ["T2"]
+    server = FakeServer(ask=[answer(lookup=LOOKUP), wrong, wrong])
+    result = await ask(server)
+    assert not result["answered"] and "does not use T2" in result["problem"]
+
+
+async def test_evidence_from_earlier_questions_keeps_its_id() -> None:
+    server = FakeServer(ask=[answer(lookup=LOOKUP), answer()])
+    log = EvidenceLog([Evidence(**e) for e in case()["evidence"]])
+    log.add("txn", "account_activity", {}, {"account": "B9"})  # T2
+    result = await answer_question(
+        server.llm(), FakeTools(), case(), "Who is B2?", log.items[2:]
+    )
+    assert [e["evidence_id"] for e in result["evidence"]] == ["T3"]
+    assert "T2.account" in server.requests["ask"][0]["messages"][1]["content"]
 
 
 async def test_an_unknown_account_is_reported_back_to_the_model() -> None:

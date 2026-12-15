@@ -5,14 +5,15 @@ from typing import Any
 
 import pytest
 
-from aml_agents.data.common import REPO_ROOT
+from aml_agents.data.common import REPO_ROOT, load_yaml
 from aml_agents.risk import RiskModel, risk_features
 from aml_agents.schemas import NewsReading
-from aml_agents.tools.base import EvidenceLog
+from aml_agents.tools.base import Alert, EvidenceLog
 from aml_agents.tools.network import (
     Neighbourhood,
     Payment,
     common_endpoints,
+    counterparty_graph,
     cycles,
     longest_chain,
 )
@@ -24,7 +25,14 @@ from aml_agents.tools.screening import (
     sanctions_match,
     sanctions_verdict,
 )
-from aml_agents.tools.txn import hold_hours, relay_pattern, volume_pattern
+from aml_agents.tools.txn import (
+    MANY,
+    counterparty_pattern,
+    hold_hours,
+    money_pattern,
+    relay_pattern,
+    volume_pattern,
+)
 
 T0 = datetime(2022, 9, 1)
 
@@ -72,6 +80,57 @@ def test_common_endpoint_needs_two_intermediaries() -> None:
     near = Neighbourhood("s", split | single, set(), False)
     assert common_endpoints(near, "out") == [("z", 2)]
     assert common_endpoints(near, "in") == []
+
+
+def test_fan_direction_uses_the_alert_rules_threshold() -> None:
+    rules = load_yaml(REPO_ROOT / "data/config/rules.yaml")
+    assert rules["r3_fan_in_out"]["min_counterparties"] == MANY
+    assert "fan-in, not fan-out" in counterparty_pattern(11, 1)
+    assert "fan-out, not fan-in" in counterparty_pattern(0, 10)
+    assert "neither" in counterparty_pattern(9, 9)
+
+
+def test_money_pattern_never_calls_different_amounts_the_same() -> None:
+    assert money_pattern(617_853, 2_649_862) == "much more money went out than came in"
+    assert "about as much" in money_pattern(100, 95)
+    assert money_pattern(100, 0) == "money only came in"
+
+
+def counterparties(payments: set[Payment]) -> dict[str, Any]:
+    """The evidence for customer "s", with an alert period starting at hour 10."""
+    start = T0 + timedelta(hours=10)
+    alert = Alert("A1", "s", "R3", start, T0 + timedelta(hours=99))
+    near = Neighbourhood("s", payments, set(), False)
+    return counterparty_graph(alert, near, EvidenceLog()).value
+
+
+def test_payments_before_the_alert_do_not_count_as_alert_recipients() -> None:
+    value = counterparties({pay(1, "s", "old", 900), pay(11, "a", "s", 50)})
+    assert "only received money" in value["flow_in_alert_period"]
+    assert value["recipients_in_alert_period_count"] == 0
+    assert value["top_recipients_in_alert_period"] == []
+    assert value["top_recipients_before_alert"] == [
+        {"account": "old", "received_from_customer_usd": 900.0}
+    ]
+    assert value["top_senders_in_alert_period"] == [
+        {"account": "a", "paid_to_customer_usd": 50.0}
+    ]
+
+
+def test_an_account_can_be_sender_and_recipient() -> None:
+    value = counterparties(
+        {
+            pay(1, "s", "early", 900),
+            pay(11, "s", "both", 20),
+            pay(12, "both", "s", 30),
+            pay(13, "both", "elsewhere", 999),
+        }
+    )
+    assert value["top_recipients_in_alert_period"] == [
+        {"account": "both", "received_from_customer_usd": 20.0}
+    ]
+    assert value["both_sender_and_recipient_count"] == 1
+    assert "both received and sent" in value["flow_in_alert_period"]
 
 
 INDEX = ScreeningIndex(

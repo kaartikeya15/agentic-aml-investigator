@@ -7,6 +7,7 @@ import pytest
 
 from aml_agents.citations import check_claims, placeholders
 from aml_agents.schemas import Claim, Evidence
+from aml_agents.tools.txn import counterparty_pattern
 
 EVIDENCE = [
     Evidence(
@@ -112,3 +113,28 @@ def test_every_placeholder_shown_to_the_model_passes_the_check() -> None:
     claims = [Claim(template=p, evidence_ids=["T1"]) for p in shown]
     report = check_claims(claims, EVIDENCE)
     assert report.passed and report.rendered == list(shown.values())
+
+
+def test_fan_out_is_rejected_when_the_counts_show_fan_in() -> None:
+    def evidence(i: str, tool: str, value: dict[str, str]) -> Evidence:
+        return Evidence(evidence_id=i, source="txn", tool=tool, ref={}, value=value)
+
+    facts = [
+        evidence(
+            "T1",
+            "window_aggregates",
+            {"counterparty_pattern": counterparty_pattern(11, 1)},
+        ),
+        evidence("T2", "pass_through", {}),
+        evidence("T5", "account_activity", {}),
+    ]
+
+    def passes(template: str, cited: str = "T1") -> bool:
+        claim = Claim(template=template, evidence_ids=[cited])
+        return check_claims([claim], facts).passed
+
+    assert not passes("The account shows a fan-out pattern.")
+    assert not passes("The account shows a fan-out pattern.", "T2")
+    assert passes("The account shows a fan-in pattern.")
+    assert passes("There is no fan-out pattern.")
+    assert passes("The recipient shows a fan-out pattern.", "T5")

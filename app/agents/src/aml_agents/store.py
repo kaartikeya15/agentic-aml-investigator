@@ -91,6 +91,16 @@ class Store:
     def __init__(self, pool: ConnectionPool[Connection]) -> None:
         self.pool = pool
 
+    def answers(self, case_id: str) -> list[Json]:
+        """Earlier follow-up answers, oldest first."""
+        with self.pool.connection() as conn:
+            rows = conn.execute(
+                "SELECT detail FROM app.audit_log WHERE case_id = %s AND event = 'ask' "
+                "ORDER BY id",
+                (case_id,),
+            ).fetchall()
+        return [r["detail"] for r in rows]
+
     def create_case(
         self,
         alert_id: str,
@@ -196,6 +206,8 @@ class PostgresTools:
                     network.run_all(conn, alert, log)
                 case "screening":
                     screening.run_all(conn, alert, self.index, log)
+                case "question":
+                    lookups.who_paid_whom(conn, alert, log)
 
 
 def open_pool(dsn: str, size: int = 8) -> ConnectionPool[Connection]:

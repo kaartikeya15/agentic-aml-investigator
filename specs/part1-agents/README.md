@@ -127,7 +127,7 @@ Every tool returns `Evidence` with an `evidence_id`, a reference to its source r
 | txn | `round_amounts(alert)` | `round_count`, `round_share` |
 | txn | `kyc_profile(customer)` | `type`, `occupation`, `declared_monthly_usd`, `risk_rating`, `onboarded` |
 | txn | `expected_vs_actual(customer, window)` | `expected_usd`, `actual_usd`, `actual_to_expected_ratio` |
-| network | `counterparty_graph(alert)` | `direct_counterparty_count`, `top_counterparties[]` |
+| network | `counterparty_graph(alert)` | `flow_in_alert_period`, `recipients_in_alert_period_count`, `top_senders_in_alert_period[]`, `top_recipients_before_alert[]` |
 | network | `follow_money(alert)` | `cycle_count`, `cycles[]`, `longest_chain` |
 | network | `find_common_endpoints(alert)` | accounts linked through ≥2 intermediaries: `shared_destinations[]`, `shared_origins[]` |
 | screening | `sanctions_match(name, dob, country)` | `candidates[]` with `name_score`, `dob_match`, `country_match` |

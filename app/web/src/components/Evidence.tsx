@@ -111,21 +111,30 @@ function EvidenceCard({
         <span className="text-sm font-medium">{toolLabel(evidence.tool)}</span>
         {table && <span className="ml-auto text-xs text-stone-400">from {table}</span>}
       </div>
-      <dl className="grid grid-cols-[max-content_minmax(0,1fr)] gap-x-3 gap-y-0.5 text-xs">
-        {scalars.map(([k, v]) => (
-          <div key={k} className="contents">
-            <dt className="text-stone-500">{fieldLabel(k)}</dt>
-            <dd className="text-right font-mono break-words">{formatValue(k, v)}</dd>
-          </div>
-        ))}
-      </dl>
+      <Values entries={scalars} />
       {objects.map(([k, v]) => (
-        <SubTable key={k} title={fieldLabel(k)} rows={[v]} />
+        <div key={k} className="mt-2">
+          <p className="mb-0.5 text-xs font-medium">{fieldLabel(k)}</p>
+          <Values entries={Object.entries(v)} />
+        </div>
       ))}
       {lists.map(([k, v]) => (
         <SubTable key={k} title={fieldLabel(k)} rows={v} />
       ))}
     </div>
+  );
+}
+
+function Values({ entries }: { entries: [string, unknown][] }) {
+  return (
+    <dl className="grid grid-cols-[max-content_minmax(0,1fr)] gap-x-3 gap-y-0.5 text-xs">
+      {entries.map(([k, v]) => (
+        <div key={k} className="contents">
+          <dt className="text-stone-500">{fieldLabel(k)}</dt>
+          <dd className="text-right font-mono break-words">{formatValue(k, v)}</dd>
+        </div>
+      ))}
+    </dl>
   );
 }
 

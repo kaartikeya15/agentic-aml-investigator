@@ -38,7 +38,7 @@ RULE_TYPOLOGIES = {
     "R4": ["profile-mismatch"],
 }
 Update = dict[str, Any]
-Gather = Literal["case_facts", "txn", "network", "screening"]
+Gather = Literal["case_facts", "txn", "network", "screening", "question"]
 
 
 class Tools(Protocol):

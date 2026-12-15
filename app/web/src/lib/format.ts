@@ -131,6 +131,7 @@ const TOOL_LABELS: Record<string, string> = {
   sanctions_match: "Sanctions list candidates",
   media_search: "News search",
   screening_outcome: "Screening verdict",
+  who_paid_whom: "Who paid whom",
   payments_with: "Payments with an account",
   account_activity: "Another account's activity",
   path_to: "Path to an account",

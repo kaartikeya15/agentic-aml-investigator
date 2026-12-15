@@ -25,6 +25,12 @@ GAP = re.compile(r"\s[.,;:)]|\s$")
 RUN_TOGETHER = re.compile(r"[A-Za-z,.;:'()/&$-]{26,}")
 
 
+# The opposite of what code counted: "fan-out" for many senders and few recipients.
+FAN = re.compile(r"\bfan(?:ning|ned|s)?[ -]?(in|out)\b", re.IGNORECASE)
+NEGATION = re.compile(r"\b(no|not|nor|neither|never|without|rather)\b|n't", re.I)
+OTHER_ACCOUNT = ("account_activity", "payments_with", "path_to")
+
+
 class UnknownField(Exception):
     pass
 
@@ -126,7 +132,26 @@ def check_claim(claim: Claim, evidence: dict[str, Evidence]) -> tuple[list[str],
         problems.append("runs words together; separate them with spaces")
     if word := NUMBER_WORDS.search(prose):
         problems.append(f'writes "{word.group(0)}"; use a placeholder for quantities')
+    if problem := _wrong_fan(prose, claim, evidence):
+        problems.append(problem)
     return problems, text
+
+
+def _wrong_fan(prose: str, claim: Claim, evidence: dict[str, Evidence]) -> str | None:
+    """A claim that the customer's payments fan the opposite way to the counts."""
+    said = {m.lower() for m in FAN.findall(prose)}
+    if len(said) != 1 or NEGATION.search(prose):
+        return None
+    if any(
+        evidence[i].tool in OTHER_ACCOUNT for i in claim.evidence_ids if i in evidence
+    ):
+        return None  # may describe the other account
+    way = said.pop()
+    for e in evidence.values():
+        pattern = str(e.value.get("counterparty_pattern", ""))
+        if e.tool == "window_aggregates" and f"not fan-{way}" in pattern:
+            return f"has the direction wrong: {e.evidence_id} shows {pattern}"
+    return None
 
 
 def check_claims(

@@ -10,10 +10,11 @@ from typing import Any, Literal
 from aml_agents.schemas import Evidence
 from aml_agents.tools import network
 from aml_agents.tools.base import Alert, Connection, EvidenceLog
-from aml_agents.tools.txn import window_aggregates
+from aml_agents.tools.txn import LEGS
 
 LookupName = Literal["payments_with", "account_activity", "path_to"]
 MAX_LISTED = 10
+RANKS = ("biggest", "second_biggest", "third_biggest")
 
 
 class UnknownAccount(Exception):
@@ -47,16 +48,16 @@ def payments_with(
     received = [r for r in rows if not r["sent"]]
     value: dict[str, Any] = {
         "account": account,
-        "sent_to_count": len(sent),
-        "sent_to_usd": round(sum(r["usd"] for r in sent), 2),
-        "received_from_count": len(received),
-        "received_from_usd": round(sum(r["usd"] for r in received), 2),
+        "customer_paid_count": len(sent),
+        "customer_paid_usd": round(sum(r["usd"] for r in sent), 2),
+        "customer_received_count": len(received),
+        "customer_received_usd": round(sum(r["usd"] for r in received), 2),
         "first_date": rows[0]["ts"].date() if rows else None,
         "last_date": rows[-1]["ts"].date() if rows else None,
         "payments": [
             {
                 "date": r["ts"].date(),
-                "direction": "sent to" if r["sent"] else "received from",
+                "direction": "customer paid" if r["sent"] else "customer received",
                 "amount_usd": r["usd"],
                 "format": r["payment_format"],
             }
@@ -67,15 +68,92 @@ def payments_with(
     return log.add("txn", "payments_with", ref, value)
 
 
+def _activity(conn: Connection, alert: Alert, account: str) -> dict[str, Any]:
+    """What an account did in the alert period, with the customer kept apart.
+
+    So "did it pay anyone else?" has its own number and needs no arithmetic.
+    """
+    row = conn.execute(
+        LEGS
+        + """
+        SELECT
+          coalesce(sum(usd) FILTER (WHERE inbound AND other = %(customer)s), 0)::float
+            AS received_from_customer_usd,
+          coalesce(sum(usd) FILTER (WHERE NOT inbound AND other = %(customer)s), 0)
+            ::float AS paid_to_customer_usd,
+          coalesce(sum(usd) FILTER (WHERE inbound AND other <> %(customer)s), 0)::float
+            AS received_from_other_accounts_usd,
+          count(DISTINCT other) FILTER (WHERE inbound AND other <> %(customer)s)
+            AS other_accounts_that_paid_it_count,
+          coalesce(sum(usd) FILTER (WHERE NOT inbound AND other <> %(customer)s), 0)
+            ::float AS paid_to_other_accounts_usd,
+          count(DISTINCT other) FILTER (WHERE NOT inbound AND other <> %(customer)s)
+            AS other_accounts_it_paid_count
+        FROM legs""",
+        {**alert.params, "account": account, "customer": alert.account_id},
+    ).fetchone()
+    assert row is not None
+    return {"account": account, **row}
+
+
 def account_activity(
     conn: Connection, alert: Alert, account: str, log: EvidenceLog
 ) -> Evidence:
-    """The same totals as `window_aggregates`, for another account in the window."""
     other = replace(alert, account_id=account)
-    scratch = EvidenceLog()
-    totals = window_aggregates(conn, other, scratch).value
+    value = {"period": "the alert period", **_activity(conn, alert, account)}
     ref = {"table": "transactions", "query": other.params}
-    return log.add("txn", "account_activity", ref, {"account": account, **totals})
+    return log.add("txn", "account_activity", ref, value)
+
+
+def who_paid_whom(conn: Connection, alert: Alert, log: EvidenceLog) -> Evidence:
+    """The facts most follow-up questions rest on, gathered before the model answers.
+
+    Left to look them up, a model sometimes answered without doing so, or looked up an
+    account the customer had not paid in the alert period.
+    """
+    rows = conn.execute(
+        """
+        SELECT CASE WHEN src = %(account)s THEN dst ELSE src END AS other,
+          src = %(account)s AS paid, ts >= %(start)s AS during, sum(usd)::float AS usd
+        FROM transactions
+        WHERE (src = %(account)s OR dst = %(account)s) AND src <> dst AND ts < %(end)s
+        GROUP BY 1, 2, 3 ORDER BY usd DESC, other""",
+        alert.params,
+    ).fetchall()
+
+    def totals(during: bool) -> dict[str, Any]:
+        paid = [r["usd"] for r in rows if r["paid"] and r["during"] == during]
+        received = [r["usd"] for r in rows if not r["paid"] and r["during"] == during]
+        return {
+            "customer_paid_usd": round(sum(paid), 2),
+            "accounts_customer_paid_count": len(paid),
+            "customer_received_usd": round(sum(received), 2),
+            "accounts_that_paid_customer_count": len(received),
+        }
+
+    def biggest(paid: bool, role: str, nobody: str) -> dict[str, Any]:
+        """One entry per rank, with the rank in its name so it can't be misread."""
+        found = [r["other"] for r in rows if r["paid"] == paid and r["during"]]
+        ranked: dict[str, Any] = {}
+        for i, rank in enumerate(RANKS):
+            name = f"{rank}_{role}_in_alert_period"
+            if i < len(found):
+                ranked[name] = _activity(conn, alert, found[i])
+            else:
+                ranked[name] = f"nobody: {nobody}" if i == 0 else "there is none"
+        return ranked
+
+    return log.add(
+        "txn",
+        "who_paid_whom",
+        {"table": "transactions", "query": alert.params},
+        {
+            "in_alert_period": totals(during=True),
+            "before_alert": totals(during=False),
+            **biggest(False, "sender", "no account paid the customer"),
+            **biggest(True, "recipient", "the customer paid no account"),
+        },
+    )
 
 
 def path_to(conn: Connection, alert: Alert, account: str, log: EvidenceLog) -> Evidence:

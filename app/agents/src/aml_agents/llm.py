@@ -17,13 +17,13 @@ from pydantic import BaseModel, ValidationError
 
 PROMPTS = Path(__file__).parent / "prompts"
 PROMPT_VERSIONS = {
-    "shared": 2,
+    "shared": 3,
     "txn_analyst": 2,
     "network_analyst": 2,
     "screening": 2,
     "decision": 2,
     "sar_writer": 3,
-    "ask": 1,
+    "ask": 2,
 }
 TRANSPORT_RETRIES = 2  # so 3 attempts; the SDK backs off exponentially with jitter
 Role = Literal["fast", "reasoner", "writer"]

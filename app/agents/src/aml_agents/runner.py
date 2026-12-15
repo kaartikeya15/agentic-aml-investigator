@@ -21,7 +21,7 @@ from aml_agents.graph.nodes import Nodes
 from aml_agents.graph.state import CaseState, Json
 from aml_agents.llm import LLM, Priority, Record
 from aml_agents.risk import RiskModel
-from aml_agents.schemas import Review
+from aml_agents.schemas import Evidence, Review
 from aml_agents.store import PostgresTools, Store, agent_kwargs, open_pool, setup
 
 RECURSION_LIMIT = 25
@@ -130,8 +130,10 @@ class Runner:
         await asyncio.to_thread(
             self.store.audit, case_id, "question", {"question": question}
         )
+        answers = await asyncio.to_thread(self.store.answers, case_id)
+        earlier = [Evidence(**e) for a in answers for e in a["evidence"]]
         answer = await answer_question(
-            self.nodes.llm, self.nodes.tools, state, question
+            self.nodes.llm, self.nodes.tools, state, question, earlier
         )
         await asyncio.to_thread(self.store.audit, case_id, "ask", answer)
         return answer

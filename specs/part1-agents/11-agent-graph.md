@@ -265,6 +265,24 @@ to the model's reading of it. Code also drops sentences repeated from *what*, an
 `path_to` (`tools/lookup.py`), each about an account the model names, which code checks
 first. Answers are stored in the audit log and never change the case.
 
+**Who paid whom (Dec 15):** the model swapped senders and recipients in follow-up
+answers, and called fan-in "fan-out". `counterparty_graph` gave it one mixed list that
+also counted payments from before the alert without saying so. Now:
+- `counterparty_graph` has separate lists of senders and recipients, for the alert period
+  and for before it, and says in words which way money moved.
+- `window_aggregates` says in words whether the counts are fan-in or fan-out, and the
+  citation check rejects a claim that says the opposite.
+- `shared.v3` explains these fields. `ask.v2` tells the model to check what a question
+  takes for granted, and an answer has at most two claims.
+
+- Before a question reaches the model, code adds `who_paid_whom`: totals for and before
+  the alert period, and the three biggest senders and recipients with what each did.
+- An answer must cite what was looked up for it, or it is not shown. Evidence ids stay
+  unique across a case's questions.
+
+Checked on five alerts by comparing answers with the database. Cases run earlier keep
+their old evidence.
+
 **Known limit:** the citation check proves that a number is real and cited. It can't
 prove that the sentence describes it correctly, such as calling a median an average.
 Prompts reduce this, human review catches it, and spec 13's judge measures it.

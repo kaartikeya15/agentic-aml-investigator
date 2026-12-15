@@ -135,7 +135,7 @@ class FakeTools:
     ) -> str | None:
         if account != "B2":
             return f"there is no account {account}"
-        log.add("txn", tool, {}, {"account": account, "sent_to_usd": 250.0})
+        log.add("txn", tool, {}, {"account": account, "customer_paid_usd": 250.0})
         return None
 
     def alert(self, alert_id: str) -> Json:
@@ -143,6 +143,8 @@ class FakeTools:
 
     async def gather(self, group: Gather, alert_id: str, log: EvidenceLog) -> None:
         add: Callable[..., Any] = log.add
+        if group == "question":
+            return
         if group == "case_facts":
             add("txn", "window_aggregates", {}, {"inbound_usd": 500.0})
             add("kyc", "kyc_profile", {}, {"customer_type": "individual"})

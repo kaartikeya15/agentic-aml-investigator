@@ -22,6 +22,7 @@ MIN_KEPT, MAX_KEPT = 0.8, 1.25
 MAX_STEPS = 8  # in each direction
 MAX_MATCHES = 20  # more than this and a payment can't be followed with any confidence
 MAX_STARTS = 500
+TOP_LISTED = 3  # per list: every node that judges the case reads them
 Direction = Literal["out", "in"]
 
 
@@ -246,36 +247,61 @@ def _ref(alert: Alert) -> dict[str, object]:
 
 
 def counterparty_graph(alert: Alert, near: Neighbourhood, log: EvidenceLog) -> Evidence:
-    totals: dict[str, dict[Direction, float]] = defaultdict(lambda: {"in": 0, "out": 0})
+    """Who paid the customer and whom the customer paid, in the alert period and before.
+
+    Separate lists whose names say who paid whom and when: given one mixed list, a
+    model took the biggest sender, then an account last paid before the alert, for the
+    biggest recipient.
+    """
+    during: dict[Direction, dict[str, float]] = {"in": {}, "out": {}}
+    before: dict[Direction, dict[str, float]] = {"in": {}, "out": {}}
     for p in near.payments:
-        if p.dst == near.subject:
-            totals[p.src]["in"] += p.usd
-        elif p.src == near.subject:
-            totals[p.dst]["out"] += p.usd
-    top = sorted(totals.items(), key=lambda kv: (-sum(kv[1].values()), kv[0]))
-    both_ways = sum(1 for t in totals.values() if t["in"] and t["out"])
+        if near.subject not in (p.src, p.dst):
+            continue
+        direction: Direction = "in" if p.dst == near.subject else "out"
+        other = p.src if direction == "in" else p.dst
+        totals = (during if p.ts >= alert.window_start else before)[direction]
+        totals[other] = totals.get(other, 0.0) + p.usd
+    senders, recipients = during["in"], during["out"]
     return log.add(
         "graph",
         "counterparty_graph",
         _ref(alert),
         {
-            "direct_counterparty_count": len(totals),
-            "two_way_counterparty_count": both_ways,
+            "flow_in_alert_period": _flow(len(senders), len(recipients)),
+            "senders_in_alert_period_count": len(senders),
+            "recipients_in_alert_period_count": len(recipients),
+            "both_sender_and_recipient_count": len(senders.keys() & recipients.keys()),
             "accounts_in_neighbourhood_count": len(
                 {a for p in near.payments for a in (p.src, p.dst)}
             ),
             "hubs_not_expanded_count": len(near.hubs),
             "truncated": near.truncated,
-            "top_counterparties": [
-                {
-                    "account": account,
-                    "received_from_usd": round(t["in"], 2),
-                    "sent_to_usd": round(t["out"], 2),
-                }
-                for account, t in top[:5]
-            ],
+            "top_senders_in_alert_period": _top(senders, "paid_to_customer_usd"),
+            "top_recipients_in_alert_period": _top(
+                recipients, "received_from_customer_usd"
+            ),
+            "top_senders_before_alert": _top(before["in"], "paid_to_customer_usd"),
+            "top_recipients_before_alert": _top(
+                before["out"], "received_from_customer_usd"
+            ),
         },
     )
+
+
+def _flow(senders: int, recipients: int) -> str:
+    if senders and recipients:
+        return "the customer both received and sent money"
+    if senders:
+        return "the customer only received money, so nobody was paid by the customer"
+    if recipients:
+        return "the customer only sent money, so nobody paid the customer"
+    return "the customer neither received nor sent money"
+
+
+def _top(totals: dict[str, float], field: str) -> list[dict[str, object]]:
+    ranked = sorted(totals.items(), key=lambda kv: (-kv[1], kv[0]))
+    return [{"account": a, field: round(usd, 2)} for a, usd in ranked[:TOP_LISTED]]
 
 
 def _describe(payments: list[Payment]) -> dict[str, object]:
