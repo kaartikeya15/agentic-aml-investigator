@@ -1,14 +1,14 @@
-# Part 1 — Agent System: Architecture and Scope
+# Agent System: Architecture and Scope
 
 **Status:** reviewed (2026-12-06)
 
-An overview of Part 1 in one place: what it does, how it uses LangGraph, what each node
+An overview in one place: what it does, how it uses LangGraph, what each node
 does, how retries are capped, and what we are optimizing. The detailed requirements live
 in specs 10–13; if this file and a spec disagree, the spec wins and this file is fixed.
 
 ## 1. Scope
 
-**Part 1 takes an alert and produces a recommendation a human can verify in about two
+**The system takes an alert and produces a recommendation a human can verify in about two
 minutes.**
 
 | In scope | Out of scope |
@@ -20,9 +20,9 @@ minutes.**
 | Human review: approve, edit, override; follow-up questions (`ask`) (specs 11, 12) | Filing to regulators |
 | FastAPI service, Postgres queue, Next.js case view (spec 12) | Redis, Kafka, auth beyond a single local user |
 | Eval harness with baselines and quality gate (spec 13) | Fine-tuning models |
-| Request traces for Part 2 (contract §6) | Serving and inference tuning (that's Part 2) |
+| A hosted open-weight model (decision 003) | Serving and tuning models |
 
-**Definition of done for Part 1:** an investigator opens a case in the UI, watches it run,
+**Definition of done:** an investigator opens a case in the UI, watches it run,
 clicks any claim to see its evidence, asks a follow-up, and approves or overrides; and
 `make eval` reports recall, workload reduction and citation validity against the
 baselines on the frozen `eval` split.
@@ -44,19 +44,18 @@ baselines on the frozen `eval` split.
                  └──────┬───────┘                     └──────────────┘
                         │ OpenAI-compatible HTTP (contract 01)
                  ┌──────▼───────┐
-                 │ model server │  llama.cpp on the Mac, vLLM on the GPU (Part 2)
+                 │ model API    │  hosted open-weight model (decision 003)
                  └──────────────┘
 ```
 
 - **One execution path.** Every graph run, batch or interactive, runs in the worker.
   The api only enqueues; interactive jobs are dequeued first. Node progress is written
   to a `case_events` table and pushed to the UI through Postgres `LISTEN/NOTIFY` and SSE.
-- **The worker** runs several cases concurrently with asyncio (setting
-  `WORKER_CONCURRENCY`, default 4). With 3 parallel analysts that means up to 12 LLM
-  requests in flight, which is the traffic Part 2 tunes for.
+- **The worker** runs several cases at once with asyncio (`--concurrency`, default 3).
+  Requests are spaced out to stay under the provider's limit (contract §1).
 - **LLM client:** the `openai` Python SDK, called directly, not LangChain chat models.
-  That gives direct control over headers, `response_format`, `seed` and the `priority`
-  body field (contract §2), with one less layer. LangGraph doesn't require LangChain
+  That gives direct control over headers, `response_format` and `seed` (contract §2),
+  with one less layer. LangGraph doesn't require LangChain
   models.
 
 ## 3. How we use LangGraph
@@ -139,12 +138,12 @@ Summary of spec 11, Retries and failure handling (the spec is authoritative).
 
 | Layer | What fails | Cap | After the cap |
 |---|---|---|---|
-| Transport | Timeout, connection error, HTTP 429/5xx | 3 attempts, exponential backoff with jitter; 60 s timeout per call | Node records an error in `node_errors` (see below) |
+| Transport | Timeout, connection error, HTTP 429/5xx | 5 attempts, exponential backoff with jitter; 60 s timeout per call | Node records an error in `node_errors` (see below) |
 | Output repair | Invalid JSON or schema; for claim-producing nodes, a citation error | **1 retry**, with the validation error added to the messages (contract §4) | Same as above |
 | SAR rewrite | `citation_check` fails on the SAR | **2 rewrites** (3 drafts in total) | Case goes to `human_review` flagged "citations failed", with the issues listed |
 | `ask` tools | LLM keeps requesting tools | **3 tool runs** per question | Answers with what it has, or says it can't |
 | Whole graph | Something unforeseen loops | `recursion_limit=25` | Run fails and the case is marked `error` |
-| Whole case | Very slow run | Case budget (default 5 min batch, 60 s interactive) | Case marked `timeout` and queued for manual review |
+| Whole case | Very slow run | Case budget (10 min batch, 5 min interactive) | Case marked `timeout` and queued for manual review |
 
 **When a node gives up, the case degrades instead of failing:**
 
@@ -152,35 +151,25 @@ Summary of spec 11, Retries and failure handling (the spec is authoritative).
   that source is missing. A case missing an analyst **cannot be auto-closed**.
 - **`decision` fails:** case goes to `human_review` as "no recommendation".
 - Every retry and failure is counted (`schema_retries`, `citation_retries`,
-  `node_errors`) and shows up in evals (spec 13) and dashboards (spec 23).
+  `node_errors`) and shows up in evals (spec 13).
 
 **LLM calls per case:** 3–4 for a close, 4–5 for an escalation. At most 14 before
 transport retries.
 
 ## 6. What we're optimizing
 
-Part 1 optimizes **decision quality and reviewability**. Part 2 then optimizes **speed and
-cost** without breaking those (constitution §10).
+**Decision quality and reviewability.** Speed and cost are reported, not tuned.
 
-| Goal | Metric | Target | Part 1 levers |
+| Goal | Metric | Target | Levers |
 |---|---|---|---|
 | Don't miss laundering (a constraint, not traded away) | Escalation recall | ≥ 0.95 | Prompts, decision rubric, conservative τ |
 | Save analyst time (headline) | Workload reduction at equal recall, vs. baselines | Beat the gradient-boosted baseline | `risk_score` formula, τ, decision prompt |
 | Trustworthy output | Citation validity | 1.00 | Placeholders, `citation_check`, SAR rewrite loop |
 | Readable SARs | Judge score (5 Ws, factual, concise) | ≥ 4.0 / 5 | Writer prompt, template structure |
-| Reliable structure | First-try schema validity per node | Report; drives E3 | Schema design, prompt examples |
+| Reliable structure | First-try schema validity per node | Report | Schema design, prompt examples |
 | Quick human review | Time to verify a case in the UI | ~2 min (measured on myself, 10 cases) | Claim chips, evidence panel layout |
-| Fast interactive cases | Decision available p95 | ≤ 20 s on the GPU (spec 21) | Fan-out, small `fast` model where it works, bounded `max_tokens` |
-| Low cost per alert | Prompt and completion tokens per alert | Report; feeds $ per 1,000 alerts | Compact evidence bundles, tool output summarized by code |
-
-**Part 1 choices that exist so Part 2 can optimize:**
-
-- the contract §3 prompt layout, so prefix caching works across nodes and cases
-- the 3-way parallel fan-out on a shared case bundle (E1)
-- batch vs. interactive priority on every call (E2)
-- strict JSON schemas with validity logged (E3)
-- model roles in `models.yaml`, so each role can get its own model or quantization (E4, E5)
-- request traces written in `bench` mode (W1 replay)
+| Fast interactive cases | Decision available p95 | Report | Fan-out, bounded `max_tokens` |
+| Low cost per alert | Prompt and completion tokens per alert | Report | Compact evidence bundles, tool output summarized by code |
 
 ## 7. Code layout (`app/agents/`)
 

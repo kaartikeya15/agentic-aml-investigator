@@ -1,7 +1,6 @@
 """Run and resume cases with time budgets, and wire the real dependencies together."""
 
 import asyncio
-import json
 import os
 from collections.abc import AsyncIterator
 from contextlib import asynccontextmanager
@@ -26,16 +25,18 @@ from aml_agents.store import PostgresTools, Store, agent_kwargs, open_pool, setu
 
 RECURSION_LIMIT = 25
 CONFIG = REPO_ROOT / "app" / "agents" / "config"
-TRACES = REPO_ROOT / "data" / "traces"
-RunMode = Literal["eval", "bench", "live"]
+RunMode = Literal["eval", "live"]
 
 
 def models_config() -> Config:
-    """`models.yaml`. `AML_LLM_URL` points every role at one other server (Docker)."""
+    """`models.yaml`, with each role's API key read from the environment."""
     config = load_yaml(CONFIG / "models.yaml")
-    if url := os.environ.get("AML_LLM_URL"):
-        for role in config["roles"].values():
-            role["base_url"] = url
+    for role in config["roles"].values():
+        role["model"] = os.environ.get("AML_MODEL") or role["model"]
+        name = role["api_key_env"]
+        role["api_key"] = os.environ.get(name, "")
+        if not role["api_key"]:
+            raise RuntimeError(f"{name} is not set: add it to .env (see .env.example)")
     return config
 
 
@@ -144,14 +145,10 @@ class Runner:
 
 
 def recorder(store: Store) -> Any:
-    """Every LLM call goes to the audit log, and in bench mode to a trace file too."""
+    """Every LLM call goes to the audit log."""
 
     def record(r: Record) -> None:
         store.audit(r["case_id"], "llm_call", r)
-        if r["run_mode"] == "bench":
-            TRACES.mkdir(parents=True, exist_ok=True)
-            with (TRACES / "requests.jsonl").open("a") as f:
-                f.write(json.dumps(r, default=str) + "\n")
 
     return record
 

@@ -4,9 +4,8 @@
 
 ## Why
 
-Speed numbers mean nothing without quality numbers. Part 2 uses this harness as its
-quality gate for every optimization (constitution §10). And the LLM pipeline is only
-worth it if it beats simple baselines.
+The LLM pipeline is only worth it if it beats simple baselines, and a change to a prompt
+or model is only worth keeping if it helps. Both need numbers.
 
 ## Metrics (on the frozen `eval` split)
 
@@ -20,10 +19,10 @@ precision and workload reduction are reweighted to the real positive rate.
 | **Analyst workload reduction** | Share of alerts auto-closed at τ while recall holds (reweighted) | Headline metric |
 | Typology accuracy | Predicted vs `true_typology`, true positives only | Report it |
 | **Citation validity** | Share of claims passing `citation_check` | 1.00 after retries |
-| Schema validity | First-try valid JSON rate, per node | Report per engine and config |
+| Schema validity | First-try valid JSON rate, per node | Report per model |
 | SAR quality | LLM-judge rubric (5 Ws present, factual, concise, no speculation), 1–5 | ≥ 4.0 mean; I hand-grade 30 to calibrate the judge |
 | Sanctions adjudication | Precision and recall on all 511 seeded matches (33 genuine), run through `screening` alone; `eval` has only 4 genuine ones, too few to score | Report it |
-| E2E latency, tokens per alert | From traces | Feed spec 21 |
+| E2E latency, tokens per alert | From the audit log | Report it |
 
 **Uncertainty:** every rate is reported with a 95% confidence interval (Wilson interval
 for proportions, bootstrap for means). With ~150 positives, recall is only known to
@@ -45,7 +44,7 @@ The headline result compares workload reduction **at equal recall** across these
 full pipeline. If the LLM pipeline doesn't beat the gradient-boosted model on workload,
 we say so; its value then lies in the narrative, citations and review speed.
 
-## Quality gate for Part 2 experiments
+## Quality gate for changing a prompt or model
 
 Comparisons are **paired**: the variant and the reference run on the same alerts. Default
 gate (an experiment may tighten it):

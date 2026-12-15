@@ -10,4 +10,4 @@
 ## Checks
 
 - [ ] Acceptance criteria touched by this PR are ticked in the spec
-- [ ] Perf change: before/after numbers and quality gate result included (spec 22 template)
+- [ ] Perf change: before/after numbers and quality gate result included

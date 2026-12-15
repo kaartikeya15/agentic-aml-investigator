@@ -1,7 +1,7 @@
 [project]
 name = "aml-agents"
 version = "0.1.0"
-description = "AML Investigator, Part 1: agent system (specs/part1-agents)"
+description = "AML Investigator: agent system (specs/agents)"
 readme = "README.md"
 requires-python = ">=3.12,<3.14"
 dependencies = [

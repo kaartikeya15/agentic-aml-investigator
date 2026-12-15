@@ -1,5 +1,5 @@
 # Agent graph settings (spec 11).
-case_timeout_s: { batch: 1200, interactive: 600 } # 300 and 60 on the GPU
+case_timeout_s: { batch: 600, interactive: 300 } # a case usually takes about 30 s
 # Auto-close needs action=close and risk_score below this. 0 turns it off, until the
 # threshold is chosen on `pool` (spec 13).
 auto_close_below: 0.0

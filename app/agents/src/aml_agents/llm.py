@@ -1,5 +1,6 @@
 """LLM client: prompt layout, structured output, retries and records (contract 01)."""
 
+import asyncio
 import hashlib
 import json
 import secrets
@@ -25,7 +26,7 @@ PROMPT_VERSIONS = {
     "sar_writer": 3,
     "ask": 2,
 }
-TRANSPORT_RETRIES = 2  # so 3 attempts; the SDK backs off exponentially with jitter
+TRANSPORT_RETRIES = 2  # unless configured; the SDK backs off exponentially
 Role = Literal["fast", "reasoner", "writer"]
 Priority = Literal["interactive", "batch"]
 Record = dict[str, Any]
@@ -67,7 +68,22 @@ def build_messages(
 class CallContext:
     case_id: str
     priority: Priority = "batch"
-    run_mode: Literal["eval", "bench", "live"] = "live"
+    run_mode: Literal["eval", "live"] = "live"
+
+
+class Pace:
+    """Spaces out requests so a process stays under the provider's limit."""
+
+    def __init__(self, per_minute: float | None) -> None:
+        self.gap = 60 / per_minute if per_minute else 0.0
+        self.next_slot = 0.0
+
+    async def wait(self) -> None:
+        now = time.monotonic()
+        slot = max(now, self.next_slot)
+        self.next_slot = slot + self.gap
+        if slot > now:
+            await asyncio.sleep(slot - now)
 
 
 class LLM:
@@ -79,12 +95,13 @@ class LLM:
     ) -> None:
         self.config = config
         self.on_record = on_record
+        self.pace = Pace(config.get("requests_per_minute"))
         http = httpx.AsyncClient(transport=transport, timeout=config["timeout_s"])
         self.clients = {
             role: AsyncOpenAI(
                 base_url=c["base_url"],
                 api_key=c.get("api_key", "unused"),
-                max_retries=TRANSPORT_RETRIES,
+                max_retries=config.get("max_retries", TRANSPORT_RETRIES),
                 http_client=http,
             )
             for role, c in config["roles"].items()
@@ -151,8 +168,6 @@ class LLM:
     ) -> str:
         model = self.config["roles"][role]["model"]
         body = dict(self.config.get("extra_body") or {})
-        if self.config["priority"]["enabled"]:
-            body["priority"] = self.config["priority"][ctx.priority]
         trace = hashlib.sha256(ctx.case_id.encode()).hexdigest()[:32]
         record: Record = {
             "case_id": ctx.case_id,
@@ -173,6 +188,7 @@ class LLM:
             "messages": list(messages),
             "started_at": time.time(),
         }
+        await self.pace.wait()
         started = time.perf_counter()
         try:
             response = await self.clients[role].chat.completions.create(

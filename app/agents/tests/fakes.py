@@ -18,7 +18,6 @@ CONFIG: Json = {
         r: {"base_url": "http://fake/v1", "model": f"{r}-model"}
         for r in ("fast", "reasoner", "writer")
     },
-    "priority": {"enabled": True, "interactive": 0, "batch": 10},
     "timeout_s": 5,
     "seed": 7,
     "extra_body": {},

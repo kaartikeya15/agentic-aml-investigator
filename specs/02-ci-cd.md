@@ -10,14 +10,12 @@ from automation rather than "it worked on my laptop". Kept deliberately small
 
 ## Principles
 
-- **Fast PR checks:** under 10 minutes, no GPUs, no paid APIs, no network calls to LLMs.
+- **Fast PR checks:** under 10 minutes, no network calls to LLMs.
   LLM calls in tests go to a fake OpenAI-compatible server or recorded fixtures.
 - **Path-filtered:** a change to `app/web` doesn't run Python jobs, and the reverse.
 - **One required check:** the `ci-ok` aggregator job, so branch protection keeps working
   when jobs are skipped.
-- **No GPU spending from CI.** GPU benchmark runs start only from the local
-  `make bench` script (spec 20), never from a workflow.
-- **Secrets never in code or logs.** gitleaks runs on every PR.
+- **Secrets never in code or logs.** The model key is not given to CI. gitleaks runs on every PR.
 
 ## Workflows
 
@@ -33,24 +31,10 @@ from automation rather than "it worked on my laptop". Kept deliberately small
 | `infra` | `infra/**` changed | hadolint, shellcheck, yamllint, `docker compose config` |
 | `ci-ok` | always | Fails if any needed job failed. This is the only required status check |
 
-### Nightly: `nightly.yml` (cron, plus manual)
-
-- `docker compose up` with postgres, api, worker, and a **llama.cpp server on CPU
-  running a tiny GGUF model** (0.5–1B, cached between runs).
-- Runs the graph on 10 `dev` alerts end to end. Checks that it completes, schemas are
-  valid, and citations pass. It doesn't check quality, since a tiny model can't.
-- Runs the benchmark harness at tiny scale on W1 (spec 21) so it doesn't break unnoticed.
-
 ### Images: `images.yml` (merge to `main`)
 
 - Build `linux/amd64` images for `api`, `worker` and `web`, and push them to **GHCR**
   (`ghcr.io/<owner>/aml-investigator-<svc>`), tagged `sha-<short>` and `main`.
-  The bench pod pulls these (spec 20).
-
-### Reaper: `reaper.yml` (scheduled, every 30 minutes)
-
-- Deletes any GPU pod tagged `aml-investigator` older than 2 hours. Holds the provider
-  API key as a repository secret. A safety net for the budget cap (spec 20).
 
 ### Maintenance
 
@@ -67,7 +51,7 @@ Trivy scan and SBOM on images, `release.yml` with generated notes, CodeQL.
   no force pushes. (Branch protection on a private repo needs a paid plan; it applies
   once the repo is public.)
 - PR template asks which spec the PR implements and whether the spec was updated.
-- Conventional-commit PR titles (`feat(agents): …`, `perf(infra): …`).
+- Conventional-commit PR titles (`feat(agents): …`, `fix(web): …`).
 - Commits have no AI co-author or attribution lines.
 
 ## Acceptance criteria
@@ -76,16 +60,13 @@ Trivy scan and SBOM on images, `release.yml` with generated notes, CodeQL.
       under 2 minutes
 - [ ] PR touching `app/agents`: full Python pipeline under 8 minutes
 - [ ] Deliberate OpenAPI change without client regeneration fails the `contract` job
-- [ ] Nightly smoke run green on CPU
-- [ ] `reaper.yml` dry run lists pods without deleting
 
 ## Phasing
 
 | Phase | When | Delivers |
 |---|---|---|
 | A | Week 0 | `ci.yml` (hygiene, `ci-ok`, agents and web jobs skipped until scaffolded), dependabot, PR template |
-| B | Weeks 1–2 | agents, web, contract and infra jobs active, `images.yml`, `nightly.yml` |
-| C | Week 3 | `reaper.yml` before the first GPU run |
+| B | Weeks 1–2 | agents, web, contract and infra jobs active, `images.yml` |
 
 ## Plan
 

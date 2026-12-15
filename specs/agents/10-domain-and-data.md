@@ -101,7 +101,7 @@ Rules:
 |---|---|---|
 | `dev` | 50 alerts | Iterating on prompts |
 | `eval` | 500 alerts, stratified by rule, with **≥150 true positives** (positives oversampled) | Quality scoring (spec 13), frozen once created |
-| `pool` | All other alerts | Choosing τ (never on `eval`), training the baseline model, and the batch backlog in benchmarks (spec 21) |
+| `pool` | All other alerts | Choosing τ (never on `eval`), and training the baseline model |
 
 Splits are **account-disjoint**: `dev` and `eval` take at most one alert per account, and
 that account's other alerts are marked `held_out` and not used anywhere.

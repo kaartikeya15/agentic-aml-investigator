@@ -210,7 +210,7 @@ export function AskPanel({
         </div>
         {busy && (
           <p className="text-xs text-stone-500">
-            The local model can look up other accounts; this takes 10 to 60 seconds.
+            The AI can look up other accounts, so this can take up to half a minute.
           </p>
         )}
         {error && <ErrorNote>{error}</ErrorNote>}

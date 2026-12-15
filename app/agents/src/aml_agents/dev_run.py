@@ -1,6 +1,6 @@
 """`make dev`: run the `dev` alerts through the graph and compare with the labels.
 
-For iterating on prompts and choosing local models. The real harness is spec 13.
+For iterating on prompts and comparing models. The real harness is spec 13.
 """
 
 import argparse

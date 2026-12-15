@@ -6,9 +6,9 @@ These principles apply to every spec. Changing one requires a decision record.
 
 ## Product principles
 
-1. **Data never leaves the deployment.** Only self-hosted open-weight models. No hosted
-   LLM APIs in the runtime path. (Hosted models may be used only offline, as an eval
-   judge baseline, and must be labeled as such.)
+1. **Open-weight models only, so a bank can host them.** This project calls one through a
+   hosted API, which is allowed only because all its data is synthetic (principle 6).
+   Nothing may depend on that provider. See `docs/decisions/003-hosted-model.md`.
 2. **Every claim is cited.** Any factual statement in a decision rationale, SAR narrative
    or answer to an investigator must reference one or more `evidence_id`s. Uncited claims
    fail the citation check.
@@ -23,8 +23,8 @@ These principles apply to every spec. Changing one requires a decision record.
 5. **Everything is auditable.** Every run is recorded: inputs, prompt versions and hashes,
    model and revision, tool calls, outputs, and the human action with timestamp.
    "Reproducible" means a run can be **replayed from its recorded outputs**. Regenerating
-   it is not expected to be bit-identical, because GPU batching makes LLM outputs
-   nondeterministic even at temperature 0.
+   it is not expected to be bit-identical, because batching on the server makes LLM
+   outputs nondeterministic even at temperature 0.
 6. **All data is synthetic or public.** No real customer data. Synthetic people and
    companies only. Adverse-media items are generated and never describe real private
    individuals.
@@ -34,15 +34,11 @@ These principles apply to every spec. Changing one requires a decision record.
 ## Engineering principles
 
 8. **Provider-agnostic.** Agent code depends only on the interface contract (spec 01),
-   never on a specific serving engine.
-9. **Measure before optimizing.** No optimization is merged without a baseline and an
-   after number from the benchmark harness (spec 21).
-10. **Quality gates speed.** An inference optimization that fails the quality gate in
-    spec 13 is rejected, however fast it is.
-11. **Develop locally, benchmark on a GPU.** Everything runs on the M3 Pro (36 GB) with
-    small quantized models. A rented GPU is used only for benchmark runs, with a budget
-    cap (spec 20).
-12. **Specs before code.** See README.
+   never on a specific provider or model.
+9. **Measure before and after.** A change to a prompt, model or tool output is kept only
+   with numbers from the same alerts before and after.
+10. **`eval` is for the final measurement.** Ideas are tried on `dev` and `pool`.
+11. **Specs before code.** See README.
 
 ## Out of scope
 

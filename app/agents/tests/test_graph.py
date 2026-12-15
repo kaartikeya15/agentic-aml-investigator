@@ -272,7 +272,7 @@ async def test_requests_follow_the_contract() -> None:
     server = FakeServer()
     await run(server)
     body = server.requests["decision"][0]
-    assert (body["temperature"], body["seed"], body["priority"]) == (0.0, 7, 10)
+    assert (body["temperature"], body["seed"]) == (0.0, 7)
     assert body["max_tokens"] and body["response_format"]["type"] == "json_schema"
     wanted = {"X-Priority", "X-Agent-Node", "X-Case-Id", "X-Run-Mode", "traceparent"}
     assert all(wanted <= {k for k in wanted if k in h} for h in server.headers)

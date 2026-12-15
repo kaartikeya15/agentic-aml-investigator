@@ -162,7 +162,7 @@ are deterministic, so a failure is a bug and the case is marked `error`.
 - `decision` fails: the case goes to `human_review` as "no recommendation".
 
 Retries and failures are counted (`schema_retries`, `citation_retries`, `node_errors`)
-for evals (spec 13) and dashboards (spec 23). LLM calls per case: 3–4 (close) or 4–5
+for evals (spec 13). LLM calls per case: 3–4 (close) or 4–5
 (escalate), depending on whether there is anything to screen; at most 14 before
 transport retries.
 
@@ -185,7 +185,7 @@ Checkpointer: `PostgresSaver`. `thread_id = case_id`.
 
 ## Acceptance criteria
 
-- [x] Graph runs end to end on the `dev` split against a local model on the Mac
+- [x] Graph runs end to end on the `dev` split against a real model
 - [ ] Every output passes schema validation, and 100% of rendered claims pass `citation_check`
 - [x] `citation_check` unit tests cover all three failure rules
 - [x] Tests with a fake model server cover every cap in Retries: transport errors, invalid
@@ -193,7 +193,6 @@ Checkpointer: `PostgresSaver`. `thread_id = case_id`.
 - [x] Interrupt and resume works across process restarts (checkpoint in Postgres)
 - [x] `ask` answers a follow-up with cited claims and writes it to the audit log
 - [x] Prompt files follow the layout in contract §3; a unit test asserts byte-stable prefixes
-- [x] `bench` mode writes request traces in the format of contract §6
 
 ## Plan
 
@@ -223,7 +222,7 @@ still open when the alert fires.
 | `graph/state.py`, `graph/nodes.py`, `graph/build.py` | State, nodes, wiring |
 | `store.py` | `app` schema: cases, checkpoints, and an audit log the agents can add to but not change |
 | `runner.py` | Start, time budget, resume after review |
-| `dev_run.py` | `make dev`: the `dev` alerts against a local model |
+| `dev_run.py` | `make dev`: the `dev` alerts against the configured model |
 | `tests/fakes.py` | Fake model server and tools, so CI needs neither a model nor a database |
 
 **What the first `dev` run changed** (Qwen3.5-9B, 50 alerts, prompts v1: 8 of 15 true

@@ -23,11 +23,10 @@ approve, edit or override, with all of it audited.
 
 Queue: the `app.cases` table itself. `POST …/run` adds a `queued` case; `make worker`
 claims the oldest, interactive first, with `FOR UPDATE SKIP LOCKED`. No Redis. A case a
-stopped worker left running resumes from its checkpoint, and the worker only takes cases
-while the model server answers. Reviews and follow-up questions run in the API.
+stopped worker left running resumes from its checkpoint. Reviews and follow-up questions run in the API.
 
 **Decided on approval:** no word-by-word streaming of the writer (its raw output is JSON
-with placeholders), `/metrics` moves to spec 23, no login (a reviewer name per review; a
+with placeholders), no `/metrics`, no login (a reviewer name per review; a
 bank would plug in its own sign-in), and the report is stored as sentences with their
 evidence ids, so every sentence can be checked.
 
@@ -82,11 +81,10 @@ itself and answered correctly with cited figures in 18 s.
   box. The reviewer's name is remembered in the browser.
 - `lib/format.ts`: labels and number formats, unit-tested with vitest.
 
-Docker: `make up` builds one image for api and worker and one for web. The model stays
-on the host, where it can use the Mac's GPU; containers reach it at
-`host.docker.internal:8080` through `AML_LLM_URL`.
+Docker: `make up` builds one image for api and worker and one for web. The model is
+hosted (contract 01), and its key comes from `.env`.
 
-First run through the screen, in Docker: an alert went from Investigate to review in
+First run through the screen, in Docker with a local model: an alert went from Investigate to review in
 54 s, a follow-up question was answered in 14 s, and an override with a reason showed up
 in the history. The answer misread the counterparty table (it read money the customer
 received from an account as money sent to it), the same kind of error as calling fan-in

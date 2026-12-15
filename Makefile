@@ -5,7 +5,7 @@ ENV_FILE := $(abspath $(firstword $(wildcard .env) .env.example))
 COMPOSE := docker compose -f infra/docker/compose.yaml --env-file $(ENV_FILE)
 
 .DEFAULT_GOAL := help
-.PHONY: help setup lint fmt typecheck test check up db-up db-down db-reset db-shell spike data risk models llm api worker web openapi dev baselines eval
+.PHONY: help setup lint fmt typecheck test check up db-up db-down db-reset db-shell spike data risk api worker web openapi dev baselines eval
 
 help: ## List targets
 	@grep -E '^[a-z-]+:.*## ' $(MAKEFILE_LIST) | awk -F':.*## ' '{printf "  %-10s %s\n", $$1, $$2}'
@@ -27,7 +27,7 @@ test: ## pytest
 
 check: lint typecheck test ## Everything CI runs for app/agents
 
-up: ## Start postgres, api, worker and web in Docker (the model runs on the host: make llm)
+up: ## Start postgres, api, worker and web in Docker (needs NVIDIA_API_KEY in .env)
 	$(COMPOSE) up -d --build --wait
 
 db-up: ## Start Postgres (port 5433) and wait until healthy
@@ -51,16 +51,10 @@ data: ## Build the database, alerts and splits (spec 10)
 risk: ## Refit the risk score on the pool split (spec 11)
 	cd $(AGENTS) && uv run --env-file $(ENV_FILE) python -m aml_agents.risk_fit $(ARGS)
 
-models: ## Download the pinned local model (about 6 GB)
-	uv run scripts/get_models.py
-
-llm: ## Serve the local model on port 8080 (about 7 GB of RAM)
-	uv run scripts/serve_llm.py $(MODEL)
-
 api: ## Serve the investigator API on port 8000 (spec 12)
 	cd $(AGENTS) && uv run --env-file $(ENV_FILE) uvicorn aml_agents.api.app:app --port 8000
 
-worker: ## Run queued cases against the model server (spec 12)
+worker: ## Run queued cases (spec 12)
 	cd $(AGENTS) && uv run --env-file $(ENV_FILE) python -m aml_agents.worker $(ARGS)
 
 web: ## Serve the investigator screen on port 3000 (spec 12)
@@ -70,7 +64,7 @@ openapi: ## Regenerate the screen's API client from the API (spec 12)
 	cd $(AGENTS) && uv run python -m aml_agents.api.openapi
 	cd app/web && COREPACK_ENABLE_DOWNLOAD_PROMPT=0 corepack pnpm gen
 
-dev: ## Run the 50 dev alerts through the graph: make dev NAME=qwen3.5-9b
+dev: ## Run the 50 dev alerts through the graph: make dev NAME=qwen4-35b
 	cd $(AGENTS) && uv run --env-file $(ENV_FILE) python -m aml_agents.dev_run $(NAME) $(ARGS)
 
 baselines: ## Score the LLM-free baselines on the eval split (spec 13)

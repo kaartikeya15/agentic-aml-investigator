@@ -1,6 +1,5 @@
 # Local stack (spec 12): `make up` starts postgres, api, worker and web.
-# The model runs on the host (`make llm`), where it can use the Mac's GPU; the containers
-# reach it through host.docker.internal.
+# The model is hosted (app/agents/config/models.yaml); its key comes from .env.
 name: aml-investigator
 
 # The api and the worker share one image, built once by the api service.
@@ -8,10 +7,9 @@ x-agents: &agents
   image: aml-investigator-agents
   environment:
     DATABASE_URL: postgresql://${POSTGRES_USER:-aml}:${POSTGRES_PASSWORD:-aml-dev-only}@postgres:5432/${POSTGRES_DB:-aml}
-    AML_LLM_URL: ${AML_LLM_URL:-http://host.docker.internal:8080/v1}
+    NVIDIA_API_KEY: ${NVIDIA_API_KEY:-}
+    AML_MODEL: ${AML_MODEL:-}
     AML_WEB_ORIGINS: http://localhost:3000
-  extra_hosts:
-    - "host.docker.internal:host-gateway"
   depends_on:
     postgres:
       condition: service_healthy
