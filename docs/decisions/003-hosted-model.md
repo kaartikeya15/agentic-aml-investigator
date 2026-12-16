@@ -53,3 +53,9 @@ now says it has no free endpoint. Nemotron 3.5 Super 120B has one, and serves ev
 With the new evidence (decision 004) it caught 50 of 60 real cases and closed 108 of 120
 false positives on 180 `pool` alerts, with no failed steps. One model is used for every
 role until a second one is shown to help on the same alerts.
+
+**Later the same day: Nemotron 3 Ultra 550B, with backups.** These free models are refused
+at random when the service is busy: the 120B model answered every call at 1 am and about
+one in five at 4 pm. Live cases therefore start with Ultra and switch to 120B, then to the
+30B Lightning model, when one refuses. The audit log names the model that answered.
+Evaluations never switch, so their numbers describe one model.

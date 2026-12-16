@@ -64,7 +64,9 @@ class Runner:
         self, alert_id: str, priority: Priority = "batch", run_mode: RunMode = "live"
     ) -> str:
         """Run a new case until it needs a person or is finished. Returns its id."""
-        case_id = await asyncio.to_thread(self.store.create_case, alert_id, priority)
+        case_id = await asyncio.to_thread(
+            self.store.create_case, alert_id, priority, "running", run_mode
+        )
         await self.run(case_id, alert_id, priority, run_mode)
         return case_id
 

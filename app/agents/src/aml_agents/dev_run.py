@@ -98,6 +98,7 @@ async def run_one(runner: Runner, alert_id: str) -> Json:
         "report_text": s.get("report_text"),
         "sar_ok": decision.get("action") == "escalate" and s.get("report_text"),
         "risk_score": s.get("risk_score"),
+        "auto_closed": bool(s.get("auto_closed")),
         "sanctions_said": screened.get("sanctions_same_person", False),
         "news_said": screened.get("adverse_news_about_customer", False),
         "flags": s.get("flags", []),

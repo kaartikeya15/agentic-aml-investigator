@@ -138,3 +138,23 @@ def test_fan_out_is_rejected_when_the_counts_show_fan_in() -> None:
     assert passes("The account shows a fan-in pattern.")
     assert passes("There is no fan-out pattern.")
     assert passes("The recipient shows a fan-out pattern.", "T5")
+
+
+def test_a_written_number_is_answered_with_the_placeholder_to_use() -> None:
+    facts = [
+        Evidence(
+            evidence_id="T1",
+            source="txn",
+            tool="x",
+            ref={},
+            value={"sender_count": 11, "inbound_usd": 500.0},
+        )
+    ]
+
+    def problem(template: str) -> str:
+        claim = Claim(template=template, evidence_ids=["T1"])
+        return check_claims([claim], facts).issues[0].problem
+
+    assert "such as {{T1.sender_count}}" in problem("Eleven senders paid.")
+    assert "such as {{T1.inbound_usd}}" in problem("Received $500.00 in cash.")
+    assert "such as" not in problem("Twelve senders paid.")

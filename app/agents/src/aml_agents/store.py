@@ -48,6 +48,7 @@ ALTER TABLE app.cases ADD CONSTRAINT cases_status_check CHECK (status IN
 CREATE INDEX IF NOT EXISTS cases_alert ON app.cases (alert_id, created_at);
 CREATE INDEX IF NOT EXISTS cases_queue ON app.cases (created_at)
   WHERE status = 'queued';
+ALTER TABLE app.cases ADD COLUMN IF NOT EXISTS run_mode text NOT NULL DEFAULT 'live';
 CREATE TABLE IF NOT EXISTS app.model_pace (
   id int PRIMARY KEY CHECK (id = 1),
   next_slot timestamptz NOT NULL
@@ -111,13 +112,14 @@ class Store:
         alert_id: str,
         priority: str = "batch",
         status: Literal["queued", "running"] = "running",
+        run_mode: Literal["eval", "live"] = "live",
     ) -> str:
         case_id = f"C{alert_id[1:]}-{secrets.token_hex(3)}"
         with self.pool.connection() as conn:
             conn.execute(
-                "INSERT INTO app.cases (case_id, alert_id, status, priority) "
-                "VALUES (%s, %s, %s, %s)",
-                (case_id, alert_id, status, priority),
+                "INSERT INTO app.cases (case_id, alert_id, status, priority, run_mode) "
+                "VALUES (%s, %s, %s, %s, %s)",
+                (case_id, alert_id, status, priority, run_mode),
             )
         self.audit(case_id, status, {"alert_id": alert_id, "priority": priority})
         return case_id
@@ -135,7 +137,8 @@ class Store:
         with self.pool.connection() as conn:
             rows = conn.execute(
                 "UPDATE app.cases SET status = 'queued', updated_at = now() "
-                "WHERE status = 'running' RETURNING case_id"
+                # An evaluation runs its own cases, perhaps right now.
+                "WHERE status = 'running' AND run_mode = 'live' RETURNING case_id"
             ).fetchall()
         return [r["case_id"] for r in rows]
 

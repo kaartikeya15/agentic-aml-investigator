@@ -3,13 +3,20 @@
 roles:
   fast: &hosted
     base_url: https://integrate.api.nvidia.com/v1
-    model: nvidia/nemotron-3.5-super-vl-120b-a12b
+    model: nvidia/nemotron-3-ultra-550b-a55b
+    backups: # live cases only, in this order, when the first refuses
+      - nvidia/nemotron-3.5-super-vl-120b-a12b
+      - nvidia/nemotron-3.5-lightning-30b-a3b # weaker writing, rarely busy
     api_key_env: NVIDIA_API_KEY # read from .env, never written here
   reasoner: *hosted
   writer: *hosted
+  judge: # checks reports (make judge): not the model that wrote them
+    <<: *hosted
+    model: z-ai/glm-5.3-flash
+    timeout_s: 240 # slow, but nobody waits for it
 timeout_s: 60 # per call
 requests_per_minute: 30 # for all processes together; the free tier allows about 40
-max_retries: 6 # on 429, 5xx and timeouts, waiting 2, 4, 8, ... up to 60 s
+max_retries: 10 # on 429, 5xx and timeouts, waiting 2, 4, 8 s; all within the limit
 seed: 7
 # Passed through in the request body. Thinking is off: answers are short and structured.
 extra_body: { chat_template_kwargs: { enable_thinking: false } }

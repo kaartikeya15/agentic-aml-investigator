@@ -20,7 +20,8 @@ precision and workload reduction are reweighted to the real positive rate.
 | Typology accuracy | Predicted vs `true_typology`, true positives only | Report it |
 | **Citation validity** | Share of claims passing `citation_check` | 1.00 after retries |
 | Schema validity | First-try valid JSON rate, per node | Report per model |
-| SAR quality | LLM-judge rubric (5 Ws present, factual, concise, no speculation), 1–5 | ≥ 4.0 mean; I hand-grade 30 to calibrate the judge |
+| **Report accuracy** | Share of AI-written sentences that the evidence supports, checked one by one by a second model | Report it; I hand-grade 30 reports to calibrate the judge |
+| Report quality | The judge's marks for clarity, neutrality and usefulness, 1–5 | ≥ 4.0 mean |
 | Sanctions adjudication | Precision and recall on all 511 seeded matches (33 genuine), run through `screening` alone; `eval` has only 4 genuine ones, too few to score | Report it |
 | E2E latency, tokens per alert | From the audit log | Report it |
 
@@ -30,6 +31,14 @@ about ±0.03, so targets are read against the interval.
 
 **Calibration:** plot recall against auto-close rate as τ varies, and pick τ on the
 `pool` split, never on `eval`.
+
+**What is compared:** the *system* (a case leaves the queue only if it is auto-closed), the
+model alone, and the risk score alone, on the same alerts.
+
+**Why check sentences:** the citation check proves that a number is real, not that the
+sentence is right about it. Mistakes seen so far: fan-in called fan-out, senders taken for
+recipients, different amounts called the same. In a trial with 5 planted mistakes among 9
+sentences, 3 of the 7 candidate judges answered in time, and all 3 found every one.
 
 ## Baselines (same metrics, same split)
 
@@ -67,7 +76,8 @@ gate (an experiment may tighten it):
 - [ ] One command produces the full metrics JSON plus a markdown summary, with intervals
 - [ ] Baseline rows computed and shown next to the pipeline
 - [ ] The diff view shows two configs side by side with each metric's change and the gate result
-- [ ] Judge agrees with my hand grades (Spearman ≥ 0.7 on the 30-case calibration set)
+- [ ] On 30 hand-graded reports, the judge finds most of the wrong sentences I find, and its
+      marks rank reports as mine do (Spearman ≥ 0.7)
 
 ## Plan
 
@@ -79,7 +89,8 @@ Code: `app/agents/src/aml_agents/evals/`.
 | Baselines (`make baselines`) | `baselines.py` | done |
 | Quality gate | `gate.py` | done |
 | `make eval NAME=...`: resumable run over `eval`, waits out provider limits, compares the model, the score and both | `run.py` | done; not run on `eval` yet |
-| SAR judge and calibration against hand grades | `judge.py` | to do |
+| `make judge NAME=...`: checks every AI-written sentence and marks the report | `judge.py` | done; not run on `eval` yet |
+| `make grade NAME=...`: a page for grading 30 reports by hand, then the judge's agreement with it | `grade.py`, `grade.html` | done; grading to do |
 
 **Baseline results on `eval`** (cutoffs chosen on `pool` for 0.95 recall, 95% intervals):
 

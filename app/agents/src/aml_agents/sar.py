@@ -137,6 +137,26 @@ def split_claims(
     ]
 
 
+def salvage(
+    section: str, claim: Claim, fallback: Sequence[Claim], evidence: Sequence[Evidence]
+) -> list[Json]:
+    """What can be kept of a section that still fails after every rewrite.
+
+    Its sentences that pass on their own, or else the decision's checked claims.
+    """
+    parts = SENTENCE_END.split(claim.template.strip())
+    sentences = [
+        Claim.model_validate({"template": p, "evidence_ids": claim.evidence_ids})
+        for p in parts
+        if p
+    ]
+    for candidates in (sentences, fallback):
+        good = [c for c in candidates if check_claims([c], evidence).passed]
+        if good:
+            return split_claims(section, good, check_claims(good, evidence).rendered)
+    return []
+
+
 def assemble(sentences: Sequence[Json]) -> list[Json]:
     """Sentences in the usual section order.
 

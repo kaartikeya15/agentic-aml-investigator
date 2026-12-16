@@ -57,7 +57,8 @@ SELECT a.alert_id, a.account_id, a.rule, a.window_start, a.window_end,
 FROM alerts a
 LEFT JOIN LATERAL (
   SELECT case_id, status, qa_flag, updated_at FROM app.cases
-  WHERE alert_id = a.alert_id ORDER BY created_at DESC LIMIT 1
+  WHERE alert_id = a.alert_id AND run_mode = 'live'
+  ORDER BY created_at DESC LIMIT 1
 ) c ON true
 WHERE (%(rule)s::text IS NULL OR a.rule = %(rule)s)
   AND (%(status)s::text IS NULL OR c.status = %(status)s
@@ -103,7 +104,8 @@ def create_app(open_services: RunnerFactory = open_runner) -> FastAPI:
         active = await rows(
             r,
             "SELECT case_id, status FROM app.cases WHERE alert_id = %s "
-            "AND status IN ('queued', 'running') ORDER BY created_at DESC LIMIT 1",
+            "AND run_mode = 'live' AND status IN ('queued', 'running') "
+            "ORDER BY created_at DESC LIMIT 1",
             (alert_id,),
         )
         if active:  # pressing "run" twice doesn't start two cases
@@ -168,7 +170,8 @@ def create_app(open_services: RunnerFactory = open_runner) -> FastAPI:
                 r,
                 "SELECT alert_id FROM alerts a WHERE (%s::text IS NULL OR rule = %s) "
                 "AND NOT EXISTS (SELECT 1 FROM app.cases c "
-                "WHERE c.alert_id = a.alert_id) ORDER BY alert_id LIMIT %s",
+                "WHERE c.alert_id = a.alert_id AND c.run_mode = 'live') "
+                "ORDER BY alert_id LIMIT %s",
                 (body.rule, body.rule, body.count),
             )
             ids = [row["alert_id"] for row in found]

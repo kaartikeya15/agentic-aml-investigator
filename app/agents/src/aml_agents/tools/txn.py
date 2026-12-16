@@ -51,7 +51,8 @@ def window_aggregates(conn: Connection, alert: Alert, log: EvidenceLog) -> Evide
           count(*) FILTER (WHERE NOT inbound) AS outbound_count,
           count(DISTINCT other) FILTER (WHERE inbound) AS sender_count,
           count(DISTINCT other) FILTER (WHERE NOT inbound) AS recipient_count,
-          max(usd)::float AS largest_usd,
+          max(usd) FILTER (WHERE inbound)::float AS largest_received_usd,
+          max(usd) FILTER (WHERE NOT inbound)::float AS largest_sent_usd,
           round(avg((payment_format = 'ACH')::int), 4)::float AS ach_share,
           round(avg((payment_format = 'Cash')::int), 4)::float AS cash_share,
           min(ts)::date AS first_date, max(ts)::date AS last_date

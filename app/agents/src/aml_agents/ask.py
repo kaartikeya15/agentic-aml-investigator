@@ -10,7 +10,7 @@ from typing import Any
 
 from pydantic import Field
 
-from aml_agents.citations import check_claims
+from aml_agents.citations import check_claims, unused
 from aml_agents.graph.nodes import (
     Tools,
     case_bundle,
@@ -23,16 +23,11 @@ from aml_agents.llm import LLM, CallContext, LLMFailure, build_messages
 from aml_agents.sar import split_claims
 from aml_agents.schemas import Claim, Evidence, Strict
 from aml_agents.tools.base import EvidenceLog
-from aml_agents.tools.lookup import LookupName
+from aml_agents.tools.lookup import Lookup
 
 MAX_LOOKUPS = 3
 MAX_EARLIER = 4  # lookups from earlier questions the model still sees
 Json = dict[str, Any]
-
-
-class Lookup(Strict):
-    tool: LookupName
-    account: str = Field(max_length=40)
 
 
 class AskTurn(Strict):
@@ -40,19 +35,6 @@ class AskTurn(Strict):
 
     lookup: Lookup | None
     answer: list[Claim] = Field(max_length=2)
-
-
-def _unused(claims: Sequence[Claim], found: dict[str, str]) -> list[str]:
-    """Looking an account up and then quoting another one's figures is a mistake the
-    citation check can't see, so an answer has to cite what was looked up for it."""
-    cited = {i for c in claims for i in c.evidence_ids}
-    if not found or cited & found.keys():
-        return []
-    return [
-        f"the answer does not use {i}, which is what was looked up about {account}; "
-        f"other evidence is about other accounts, so take {account}'s figures from {i}"
-        for i, account in found.items()
-    ]
 
 
 def _problems(
@@ -66,7 +48,7 @@ def _problems(
         return ["answer is empty: answer the question, or say what the evidence lacks"]
     report = check_claims(turn.answer, evidence)
     issues = [f"claim {i.claim + 1} {i.problem}" for i in report.issues]
-    return issues + _unused(turn.answer, found)
+    return issues + unused(turn.answer, found)
 
 
 async def answer_question(
@@ -122,7 +104,7 @@ async def answer_question(
             found.update({e.evidence_id: request.account for e in log.items[before:]})
             continue
         kept = [c for c in turn.answer if check_claims([c], evidence).passed]
-        if _unused(kept, found):
+        if unused(kept, found):
             kept = []  # no answer is better than one about the wrong account
         rendered = check_claims(kept, evidence).rendered
         sentences = split_claims("answer", kept, rendered)

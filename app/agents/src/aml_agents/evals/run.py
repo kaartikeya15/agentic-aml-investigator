@@ -26,7 +26,7 @@ from aml_agents.data import db
 from aml_agents.data.common import REPO_ROOT, load_yaml
 from aml_agents.dev_run import run_one, truth_and_calls
 from aml_agents.evals.metrics import Outcome, precision, recall, workload_reduction
-from aml_agents.llm import PROMPT_VERSIONS
+from aml_agents.llm import PROMPT_VERSIONS, Role
 from aml_agents.risk import RiskModel
 from aml_agents.runner import CONFIG, Runner, models_config, open_runner
 
@@ -160,10 +160,8 @@ def report(cases: list[Json], calls: list[Json], cutoff: float) -> Json:
     return {
         "alerts": len(cases),
         "cutoff": cutoff,
-        # Closed without a person only if the AI and the risk score agree.
-        "ai_and_score": measure(
-            lambda c: c["action"] != "close" or c["risk_score"] >= cutoff
-        ),
+        # What the product does: closed only if the score and the AI agree.
+        "system": measure(lambda c: not c["auto_closed"]),
         "ai_alone": measure(lambda c: c["action"] != "close"),
         "score_alone": measure(lambda c: c["risk_score"] >= cutoff),
         "no_recommendation": sum(c["action"] is None for c in cases),
@@ -181,7 +179,7 @@ def report(cases: list[Json], calls: list[Json], cutoff: float) -> Json:
 
 def show(summary: Json) -> None:
     print(f"\n{summary['alerts']} alerts, cutoff {summary['cutoff']}")
-    for name in ("ai_and_score", "ai_alone", "score_alone"):
+    for name in ("system", "ai_alone", "score_alone"):
         m = summary[name]
         parts = [
             f"{k} {m[k]['value']:.3f} ({m[k]['low']:.3f}-{m[k]['high']:.3f})"
@@ -193,11 +191,11 @@ def show(summary: Json) -> None:
             print(f"  {k.replace('_', ' ')}: {v}")
 
 
-async def provider_answers(runner: Runner) -> bool:
-    client, model = runner.nodes.llm.clients["reasoner"], models_config()["roles"]
+async def provider_answers(runner: Runner, role: Role = "reasoner") -> bool:
+    client, model = runner.nodes.llm.clients[role], models_config()["roles"]
     try:
         await client.chat.completions.create(
-            model=model["reasoner"]["model"],
+            model=model[role]["model"],
             messages=[{"role": "user", "content": "hi"}],
             max_tokens=1,
         )

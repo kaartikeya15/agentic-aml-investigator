@@ -30,6 +30,9 @@ with placeholders), no `/metrics`, no login (a reviewer name per review; a
 bank would plug in its own sign-in), and the report is stored as sentences with their
 evidence ids, so every sentence can be checked.
 
+Cases of an evaluation are marked `run_mode = 'eval'`. They stay out of the alert queue,
+and the worker never picks them up.
+
 ## UI: `app/web` (Next.js and TypeScript)
 
 The TypeScript API client is generated from the FastAPI OpenAPI schema (`openapi-typescript`).

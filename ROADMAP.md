@@ -23,12 +23,14 @@ Dates are targets for December 2026. The inference part was dropped on Dec 15
 - [x] TypeScript (pnpm) toolchain and `app/web` scaffold
 - [x] Spec 12: API, worker, Next.js case view with evidence chips, ask box and review flow
 - [x] Hosted open model instead of a local one (decision 003)
-- [ ] Better decisions on `dev`: fewer missed schemes, fewer false "fan-in" alarms
-- [ ] Spec 13: `make eval` on the 500 eval alerts, compared with the baselines
-- [ ] Spec 13: report-quality judge, calibrated on 30 hand-graded reports
+- [x] Better decisions: risk score v3, ACH network tool, automatic closing (decisions 004, 005)
+- [x] Spec 13: resumable `make eval`, report judge (`make judge`) and grading page (`make grade`)
+- [ ] Spec 13: run the 500 eval alerts once, compared with the baselines
+- [ ] Spec 13: judge those reports, calibrated on 30 hand-graded ones
 - [ ] Spec 02 Phase B: contract and infra jobs, `images.yml`
-- [ ] README with architecture diagram, results and a "why this matters to a bank" section
-- [ ] 2–3 minute demo video
+- [x] README with architecture diagram and a "why this matters to a bank" section
+- [ ] Final results in the README; dataset licence confirmed
+- [ ] 2–3 minute demo video (`docs/demo-script.md`)
 
 ## Decision log
 See `docs/decisions/`.

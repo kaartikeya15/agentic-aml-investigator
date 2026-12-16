@@ -7,7 +7,9 @@ from collections import deque
 from dataclasses import replace
 from typing import Any, Literal
 
-from aml_agents.schemas import Evidence
+from pydantic import Field
+
+from aml_agents.schemas import Evidence, Strict
 from aml_agents.tools import network
 from aml_agents.tools.base import Alert, Connection, EvidenceLog
 from aml_agents.tools.txn import LEGS
@@ -15,6 +17,11 @@ from aml_agents.tools.txn import LEGS
 LookupName = Literal["payments_with", "account_activity", "path_to"]
 MAX_LISTED = 10
 RANKS = ("biggest", "second_biggest", "third_biggest")
+
+
+class Lookup(Strict):
+    tool: LookupName
+    account: str = Field(max_length=40)
 
 
 class UnknownAccount(Exception):

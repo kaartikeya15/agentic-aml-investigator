@@ -86,11 +86,14 @@ class FakeServer:
         self.requests: dict[str, list[Json]] = defaultdict(list)
         self.headers: list[httpx.Headers] = []
         self.records: list[Record] = []
+        self.refusing: set[str] = set()  # models that answer "too many requests"
 
     async def __call__(self, request: httpx.Request) -> httpx.Response:
         node = request.headers["X-Agent-Node"]
         self.requests[node].append(json.loads(request.content))
         self.headers.append(request.headers)
+        if self.requests[node][-1]["model"] in self.refusing:
+            return httpx.Response(429, json={"error": {"message": "busy"}})
         answer = self.answers[node]
         if isinstance(answer, list):
             answer = answer.pop(0) if len(answer) > 1 else answer[0]
@@ -114,8 +117,8 @@ class FakeServer:
             },
         )
 
-    def llm(self) -> LLM:
-        return LLM(CONFIG, self.records.append, httpx.MockTransport(self))
+    def llm(self, **config: Any) -> LLM:
+        return LLM({**CONFIG, **config}, self.records.append, httpx.MockTransport(self))
 
     def calls(self, node: str) -> int:
         return len(self.requests[node])

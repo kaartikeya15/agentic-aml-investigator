@@ -55,7 +55,7 @@ export function Tabs<T extends string>({
           role="tab"
           aria-selected={active === t.id}
           onClick={() => onChange(t.id)}
-          className={`-mb-px border-b-2 px-3 py-1.5 text-sm ${
+          className={`-mb-px border-b-2 px-2 py-1.5 text-sm whitespace-nowrap ${
             active === t.id
               ? "border-stone-900 font-medium text-stone-900"
               : "border-transparent text-stone-500 hover:text-stone-800"

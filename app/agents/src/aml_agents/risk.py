@@ -209,9 +209,9 @@ def similar_alerts(
 def level(model: RiskModel, score: float) -> str:
     """Words for a score, from cutoffs measured on past alerts."""
     if score < model.cutoffs["0.95"]:
-        return "very low: almost no past alerts like this were real"
+        return "very low"
     if score < model.typical_share:
-        return "below average, but real cases do occur at this level"
+        return "below average"
     if score < 3 * model.typical_share:
         return "above average"
-    return "high: several times the average"
+    return "high"

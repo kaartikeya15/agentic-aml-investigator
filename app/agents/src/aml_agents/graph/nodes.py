@@ -11,7 +11,7 @@ from aml_agents.citations import check_claims, placeholders
 from aml_agents.graph.state import CaseState, Json
 from aml_agents.llm import LLM, CallContext, LLMFailure, build_messages
 from aml_agents.risk import RiskModel, risk_features, similar_alerts
-from aml_agents.sar import as_text, assemble, fact_sentences, split_claims
+from aml_agents.sar import as_text, assemble, fact_sentences, salvage, split_claims
 from aml_agents.schemas import (
     AnalystReport,
     Claim,
@@ -354,13 +354,16 @@ class Nodes:
         in_bundle = {e["id"] for e in case_bundle(state)["evidence"]}
         node_input: Json = {
             "decision": {
-                k: decision[k] for k in ("typology", "rationale", "decided_by")
+                "typology": decision["typology"],
+                "decided_by": decision["decided_by"],
+                "rationale": _without_history(decision),
             },
             "evidence": citable(
                 [
                     e
                     for e in confirmed_only(evidence_of(state))
-                    if e.evidence_id not in in_bundle
+                    # A SAR states facts about the customer, not a model's score.
+                    if e.evidence_id not in in_bundle and e.source != "history"
                 ]
             ),
         }
@@ -419,7 +422,21 @@ class Nodes:
             "report_text": as_text(sentences) if report.passed else None,
         }
         if issues and len(state.get("citation_reports", [])) >= MAX_REWRITES:
-            update["flags"] = ["citations failed"]
+            # No rewrites are left. A report without the faulty sentences helps the
+            # investigator more than no report, as long as it says so.
+            faulty = {i["section"] for i in issues}
+            reasons = [Claim(**c) for c in _without_history(state["decision"])]
+            kept = [s for s in written if s["section"] not in faulty]
+            for section, claim in zip(sections, draft.claims(), strict=True):
+                if section in faulty:
+                    kept += salvage(section, claim, reasons, usable)
+            if {s["section"] for s in kept} == set(sections):
+                sentences = assemble([*fact_sentences(usable), *kept])
+                update["report"] = sentences
+                update["report_text"] = as_text(sentences)
+                update["flags"] = ["faulty sentences removed"]
+            else:
+                update["flags"] = ["citations failed"]
         return update
 
     async def human_review(self, state: CaseState) -> Update:
@@ -447,6 +464,12 @@ class Nodes:
             update["report_text"] = review["edited_text"]
         self.finalized({**state, **update})  # type: ignore[typeddict-item]
         return update
+
+
+def _without_history(decision: Json | None) -> list[Json]:
+    """The decision's claims that don't rest on how past alerts turned out."""
+    claims: list[Json] = (decision or {}).get("rationale", [])
+    return [c for c in claims if not any(i.startswith("H") for i in c["evidence_ids"])]
 
 
 ADVERSE_WORDS = ("laundering", "fraud", "evasion", "charged", "investigation", "probe")

@@ -108,17 +108,22 @@ same placeholder rule.
 
 ## Risk score and auto-close
 
-`risk_score` (0–1) is computed by code in the aggregator: a logistic formula over evidence
-features (volumes, counterparties, ACH pass-through, loops and chains, declared vs. actual
-volume, the rule) and `screening`'s same-entity judgments. Each feature's contribution can
-be read off. Country, nationality, names and age are never features. Weights are versioned
-(`data/config/risk.v2.json`), fitted on `pool` with `make risk`, and the version is logged
-with each case. The score is used for auto-close instead of a confidence reported by the
-LLM, which is poorly calibrated.
+`risk_score` (0–1) is computed by code in the aggregator: 150 small decision trees over
+evidence features (volumes, counterparties, ACH payments and the accounts around them,
+loops and chains, declared vs. actual volume, the rule) and `screening`'s same-entity
+judgments. Every score splits exactly into one contribution per feature, so code can say
+what raised and lowered it. Country, nationality, names and age are never features. The
+trees are versioned JSON (`data/config/risk.v3.json`), fitted on `pool` with `make risk`,
+and the version is logged with each case. The score is used for auto-close instead of a
+confidence reported by the LLM, which is poorly calibrated.
 
-**First result** (cross-validated on `pool`, assuming perfect screening judgments): AUC
-0.843, and 30.9% of alerts could be closed at 0.95 recall. Boosted trees on the same
-features reach 0.863 and 36.7%. This is the bar the LLM pipeline is compared against.
+**Result** (cross-validated on `pool`, assuming perfect screening judgments): AUC 0.921,
+and 54% of alerts could be closed at 0.95 recall. See
+`docs/decisions/004-risk-score-v3.md`. The decision sees the score and its reasons as
+evidence (`similar_alerts`); the SAR doesn't, because a SAR states facts.
+
+**Auto-close** needs a score below the 0.95-recall cutoff, a `close` from the model, no
+failed step and no flag (`docs/decisions/005-automatic-closing.md`).
 
 ## Follow-up questions (`ask`)
 
@@ -141,12 +146,12 @@ else runs in order.
 
 | Layer | Applies to | What fails | Cap | After the cap |
 |---|---|---|---|---|
-| Transport | All LLM nodes and `ask` | Timeout, connection error, HTTP 429/5xx | 3 attempts, exponential backoff with jitter (the OpenAI SDK's retries, so a node can still degrade); 60 s timeout per call, 180 s locally | Node failure (below) |
+| Transport | All LLM nodes and `ask` | Timeout, connection error, HTTP 429/5xx | 11 attempts, at most 8 s apart when the provider is busy, all within the shared request limit; live cases also switch to backup models; 60 s timeout per call | Node failure (below) |
 | Output repair | All LLM nodes and `ask` | Invalid JSON or schema; for `decision`, `ask` and analyst findings, also a citation error | 1 retry with the validation error added (contract §4) | Node failure (below) |
-| SAR rewrite | `sar_writer` ↔ `citation_check` | `citation_check` fails | 2 rewrites (3 drafts in total) | `human_review`, flagged "citations failed" with the issues |
+| SAR rewrite | `sar_writer` ↔ `citation_check` | `citation_check` fails. The issue names the placeholder to use | 2 rewrites (3 drafts in total) | The faulty sentences are removed and the case is flagged "faulty sentences removed". If a section has nothing left, the decision's checked claims stand in |
 | Tool loop | `ask` | Keeps requesting tools | 3 tool runs per question | Answers with what it has, or says it can't |
 | Graph | Whole run | Unexpected loop | `recursion_limit=25` | Case marked `error` |
-| Case | Whole run | Too slow | 5 min (batch), 60 s (interactive); longer locally (`config/graph.yaml`) | Case marked `timeout`, queued for manual review |
+| Case | Whole run | Too slow | 10 min (batch), 5 min (interactive), in `config/graph.yaml` | Case marked `timeout`, queued for manual review |
 
 Code nodes (`aggregator`, `citation_check`, `close_memo`, `finalize`) don't retry: they
 are deterministic, so a failure is a bug and the case is marked `error`.

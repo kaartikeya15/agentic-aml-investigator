@@ -1,7 +1,8 @@
 # Agent graph settings (spec 11).
 case_timeout_s: { batch: 600, interactive: 300 } # a case usually takes about 30 s
-# Auto-close needs action=close and risk_score below this. 0 turns it off, until the
-# threshold is chosen on `pool` (spec 13).
-auto_close_below: 0.0
+# A case closes without a person only if the score is below this, the model also says
+# close, no step failed and nothing is flagged. It is the risk score's cutoff that keeps
+# 0.95 of the real cases, measured on `pool` (decision 005).
+auto_close_below: 0.0171
 qa_sample_share: 0.1
 risk_model: v3

@@ -1,0 +1,79 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<title>Grade reports</title>
+<style>
+  body { font: 15px/1.5 system-ui, sans-serif; margin: 0; background: #fafaf9; color: #1c1917; }
+  header { position: sticky; top: 0; background: #fff; border-bottom: 1px solid #e7e5e4; padding: 10px 20px; display: flex; gap: 14px; align-items: center; }
+  header b { margin-right: auto; }
+  main { display: grid; grid-template-columns: minmax(0, 1fr) minmax(0, 1fr); gap: 20px; padding: 20px; max-width: 1500px; margin: auto; }
+  button { font: inherit; padding: 5px 12px; border: 1px solid #d6d3d1; border-radius: 5px; background: #fff; cursor: pointer; }
+  button.on.ok { background: #059669; color: #fff; } button.on.bad { background: #dc2626; color: #fff; } button.on.mark { background: #1c1917; color: #fff; }
+  .sentence { border: 1px solid #e7e5e4; border-radius: 8px; background: #fff; padding: 12px; margin-bottom: 10px; }
+  .mark { margin: 12px 0; } .mark span { display: inline-block; width: 330px; }
+  details { background: #fff; border: 1px solid #e7e5e4; border-radius: 8px; margin-bottom: 8px; padding: 6px 12px; }
+  summary { cursor: pointer; font-weight: 600; }
+  table { border-collapse: collapse; font-size: 13px; width: 100%; } td { border-top: 1px solid #f5f5f4; padding: 2px 8px 2px 0; vertical-align: top; } td:first-child { color: #78716c; width: 50%; }
+  aside { max-height: calc(100vh - 100px); overflow-y: auto; position: sticky; top: 70px; }
+  .help { color: #57534e; font-size: 13px; }
+</style>
+</head>
+<body>
+<header><b id="title"></b><span id="progress"></span><button id="prev">Previous</button><button id="next">Next</button><button id="save">Save grades</button></header>
+<main><section id="left"></section><aside id="right"></aside></main>
+<script type="application/json" id="data">__DATA__</script>
+<script>
+const { name, reports } = JSON.parse(document.getElementById("data").textContent);
+const KEY = "grades:" + name;
+const grades = JSON.parse(localStorage.getItem(KEY) || "{}");
+const MARKS = {
+  clarity: "Clarity: understood on first reading",
+  neutrality: "Neutrality: no accusation, no guessing",
+  usefulness: "Usefulness: picks the facts that matter",
+};
+let at = 0;
+const el = (tag, props = {}, ...children) => {
+  const e = Object.assign(document.createElement(tag), props);
+  e.append(...children);
+  return e;
+};
+const gradeOf = (r) => (grades[r.alert_id] ??= { sentences: r.sentences.map(() => null), clarity: null, neutrality: null, usefulness: null });
+const finished = (r) => { const g = grades[r.alert_id]; return !!g && !g.sentences.includes(null) && Object.keys(MARKS).every((m) => g[m]); };
+const store = () => { localStorage.setItem(KEY, JSON.stringify(grades)); show(); };
+function show() {
+  const r = reports[at], g = gradeOf(r);
+  document.getElementById("title").textContent = `Report ${at + 1} of ${reports.length}: recommends ${r.action}`;
+  document.getElementById("progress").textContent = `${reports.filter(finished).length} finished`;
+  const left = document.getElementById("left");
+  left.replaceChildren(el("p", { className: "help", textContent: "For each sentence: does the evidence on the right support it? Numbers are always real, so check what is said about them: who paid whom, what the amount covers, whether the pattern fits. Clumsy but right counts as right." }));
+  r.sentences.forEach((text, i) => {
+    const pick = (value, label, cls) => el("button", { textContent: label, className: `${cls} ${g.sentences[i] === value ? "on" : ""}`, onclick: () => { g.sentences[i] = value; store(); } });
+    left.append(el("div", { className: "sentence" }, el("p", { textContent: text, style: "margin-top:0" }), pick(true, "Right", "ok"), " ", pick(false, "Wrong", "bad")));
+  });
+  for (const [m, label] of Object.entries(MARKS)) {
+    const row = el("div", { className: "mark" }, el("span", { textContent: label }));
+    for (let n = 1; n <= 5; n++) row.append(el("button", { textContent: n, className: `mark ${g[m] === n ? "on" : ""}`, style: "margin:0 4px 0 0", onclick: () => { g[m] = n; store(); } }));
+    left.append(row);
+  }
+  left.append(el("p", { className: "help", textContent: "1 is poor, 5 is excellent." }));
+}
+function evidence() {
+  document.getElementById("right").replaceChildren(...reports[at].evidence.map((e) => {
+    const d = el("details", { open: true }, el("summary", { textContent: e.title }));
+    const body = el("div"); body.innerHTML = e.html; // escaped when the page was written
+    d.append(body); return d;
+  }));
+}
+const go = (n) => { at = Math.min(Math.max(at + n, 0), reports.length - 1); show(); evidence(); scrollTo(0, 0); };
+document.getElementById("prev").onclick = () => go(-1);
+document.getElementById("next").onclick = () => go(1);
+document.getElementById("save").onclick = () => {
+  const done = Object.fromEntries(reports.filter(finished).map((r) => [r.alert_id, grades[r.alert_id]]));
+  const url = URL.createObjectURL(new Blob([JSON.stringify({ name, grades: done }, null, 1)], { type: "application/json" }));
+  el("a", { href: url, download: `${name}.grades.json` }).click();
+};
+go(0);
+</script>
+</body>
+</html>

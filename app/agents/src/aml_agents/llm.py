@@ -19,17 +19,20 @@ from pydantic import BaseModel, ValidationError
 
 PROMPTS = Path(__file__).parent / "prompts"
 PROMPT_VERSIONS = {
-    "shared": 4,
+    "shared": 5,
     "txn_analyst": 2,
     "network_analyst": 2,
     "screening": 2,
     "decision": 3,
     "sar_writer": 3,
     "ask": 2,
+    "judge": 1,
 }
 RETRIES = 2  # unless configured
 MAX_WAIT_S = 60.0
-Role = Literal["fast", "reasoner", "writer"]
+MAX_BUSY_WAIT_S = 8.0  # a busy server may accept the same request seconds later
+REFUSALS_IN_A_ROW = 15
+Role = Literal["fast", "reasoner", "writer", "judge"]
 Priority = Literal["interactive", "batch"]
 Record = dict[str, Any]
 Sink = Callable[[Record], None]
@@ -105,13 +108,24 @@ class LocalSlots:
 class Pace:
     """Spaces out requests, retries included, to stay under the provider's limit.
 
-    When the provider says "too many requests", every request waits, not only that one:
-    sending the others meanwhile would keep the limit tripped.
+    A busy provider refuses some requests at random, so one refusal only delays that
+    request. Many in a row mean a real limit: then everything waits, because sending on
+    would keep it tripped.
     """
 
     def __init__(self, per_minute: float | None, slots: Slots | None = None) -> None:
         self.gap = 60 / per_minute if per_minute else 0.0
         self.slots = slots or LocalSlots()
+        self.in_a_row = 0
+
+    def accepted(self) -> None:
+        self.in_a_row = 0
+
+    async def refused(self) -> None:
+        self.in_a_row += 1
+        if self.in_a_row >= REFUSALS_IN_A_ROW:
+            self.in_a_row = 0
+            await self.hold(MAX_WAIT_S)
 
     async def wait(self) -> None:
         delay = await asyncio.to_thread(self.slots.reserve, self.gap)
@@ -137,6 +151,7 @@ class LLM:
         self.clients = {
             role: AsyncOpenAI(
                 base_url=c["base_url"],
+                timeout=c.get("timeout_s", config["timeout_s"]),
                 api_key=c.get("api_key", "unused"),
                 max_retries=0,  # `_with_retries` does it, at our own pace
                 http_client=http,
@@ -192,24 +207,36 @@ class LLM:
             raise LLMFailure(f"{node}: no valid answer: {'; '.join(problems)}")
         return best
 
-    async def _with_retries[R](self, send: Callable[[], Awaitable[R]]) -> R:
-        """Retry what may pass: limits, server errors, timeouts. Waits 2, 4, 8 ... s."""
+    async def _with_retries[R](
+        self, models: Sequence[str], send: Callable[[str], Awaitable[R]]
+    ) -> R:
+        """Retry what may pass: limits, server errors, timeouts.
+
+        With backup models, attempts go round them, without waiting in between.
+        When all have refused, waits 2, 4, 8 ... s before the next round.
+        """
         retries = self.config.get("max_retries", RETRIES)
         for attempt in range(retries + 1):
             await self.pace.wait()
             try:
-                return await send()
+                answer = await send(models[attempt % len(models)])
+                self.pace.accepted()
+                return answer
             except (APIConnectionError, APIStatusError) as error:
                 status = getattr(error, "status_code", None)
                 passing = status is None or status in (408, 409, 429) or status >= 500
+                # A model that is gone (404, 410) is no reason to fail with a backup.
+                passing = passing or (len(models) > 1 and status in (404, 410))
                 if not passing or attempt == retries:
                     raise
-                wait = min(self.config.get("backoff_s", 2.0) * 2**attempt, MAX_WAIT_S)
-                wait *= random.uniform(0.75, 1.25)
                 if status == 429:
-                    await self.pace.hold(wait)
-                else:
-                    await asyncio.sleep(wait)
+                    await self.pace.refused()
+                rounds, left = divmod(attempt + 1, len(models))
+                if left:
+                    continue
+                wait = self.config.get("backoff_s", 2.0) * 2 ** (rounds - 1)
+                wait = min(wait, MAX_BUSY_WAIT_S if status == 429 else MAX_WAIT_S)
+                await asyncio.sleep(wait * random.uniform(0.75, 1.25))
         raise AssertionError("unreachable: the last attempt returns or raises")
 
     async def _send(
@@ -223,14 +250,18 @@ class LLM:
         temperature: float,
         attempt: int,
     ) -> str:
-        model = self.config["roles"][role]["model"]
+        settings = self.config["roles"][role]
+        models = [settings["model"]]
+        # Evaluations measure one model, so only live cases may switch.
+        if ctx.run_mode == "live":
+            models += settings.get("backups", [])
         body = dict(self.config.get("extra_body") or {})
         trace = hashlib.sha256(ctx.case_id.encode()).hexdigest()[:32]
         record: Record = {
             "case_id": ctx.case_id,
             "node": node,
             "role": role,
-            "model": model,
+            "model": models[0],
             "run_mode": ctx.run_mode,
             "priority": ctx.priority,
             "attempt": attempt,
@@ -247,8 +278,9 @@ class LLM:
         }
         started = time.perf_counter()
 
-        async def send() -> ChatCompletion:
+        async def send(model: str) -> ChatCompletion:
             nonlocal started
+            record["model"] = model
             started = time.perf_counter()  # latency leaves out the waiting
             return await self.clients[role].chat.completions.create(
                 model=model,
@@ -275,7 +307,7 @@ class LLM:
             )
 
         try:
-            response = await self._with_retries(send)
+            response = await self._with_retries(models, send)
         except APIError as error:
             record |= {"error": f"{type(error).__name__}: {error}", "output": None}
             record["latency_s"] = round(time.perf_counter() - started, 3)

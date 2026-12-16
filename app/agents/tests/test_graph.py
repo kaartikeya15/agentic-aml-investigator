@@ -36,7 +36,7 @@ async def run(
     review: dict[str, Any] | None = None,
 ) -> tuple[dict[str, Any], tuple[str, ...]]:
     """Final state, and the nodes the graph is waiting at."""
-    settings = {"auto_close_below": below, "qa_sample_share": 1.0}
+    settings: dict[str, Any] = {"auto_close_below": below, "qa_sample_share": 1.0}
     nodes = Nodes(server.llm(), tools or FakeTools(), RISK, settings)
     graph = build_graph(nodes, InMemorySaver())
     config: Any = {"configurable": {"thread_id": "c1"}, "recursion_limit": 25}
@@ -162,8 +162,12 @@ async def test_sar_is_rewritten_at_most_twice() -> None:
     server = FakeServer(decision=decide("escalate"), sar_writer=sar(BAD))
     state, waiting = await run(server)
     assert server.calls("sar_writer") == 3
-    assert (waiting, state["flags"]) == (("human_review",), ["citations failed"])
-    assert state["report_text"] is None
+    # The faulty sentence is gone, and the decision's checked claim stands in for it.
+    assert waiting == ("human_review",)
+    assert state["flags"] == ["faulty sentences removed"]
+    assert "$500.00" in state["report_text"] and "$500." not in [
+        s["text"] for s in state["report"]
+    ]
 
 
 async def test_rewrite_only_replaces_faulty_sections() -> None:
@@ -277,5 +281,5 @@ async def test_requests_follow_the_contract() -> None:
     wanted = {"X-Priority", "X-Agent-Node", "X-Case-Id", "X-Run-Mode", "traceparent"}
     assert all(wanted <= {k for k in wanted if k in h} for h in server.headers)
     record = server.records[-1]
-    assert record["prompts"][0].startswith("shared.v4@")
+    assert record["prompts"][0].startswith("shared.v5@")
     assert record["messages"] and record["output"]

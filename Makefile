@@ -5,7 +5,7 @@ ENV_FILE := $(abspath $(firstword $(wildcard .env) .env.example))
 COMPOSE := docker compose -f infra/docker/compose.yaml --env-file $(ENV_FILE)
 
 .DEFAULT_GOAL := help
-.PHONY: help setup lint fmt typecheck test check up db-up db-down db-reset db-shell spike data risk api worker web openapi dev baselines eval
+.PHONY: help setup lint fmt typecheck test check up db-up db-down db-reset db-shell spike data risk api worker web openapi dev baselines eval judge grade
 
 help: ## List targets
 	@grep -E '^[a-z-]+:.*## ' $(MAKEFILE_LIST) | awk -F':.*## ' '{printf "  %-10s %s\n", $$1, $$2}'
@@ -72,3 +72,9 @@ baselines: ## Score the LLM-free baselines on the eval split (spec 13)
 
 eval: ## Run the 500 eval alerts; the same NAME continues a stopped run (spec 13)
 	cd $(AGENTS) && uv run --env-file $(ENV_FILE) python -m aml_agents.evals.run $(NAME) $(ARGS)
+
+judge: ## Have a second model check the reports of an eval run: make judge NAME=...
+	cd $(AGENTS) && uv run --env-file $(ENV_FILE) python -m aml_agents.evals.judge $(NAME) $(ARGS)
+
+grade: ## Write a page for grading 30 of its reports by hand: make grade NAME=...
+	cd $(AGENTS) && uv run --env-file $(ENV_FILE) python -m aml_agents.evals.grade $(NAME) $(ARGS)

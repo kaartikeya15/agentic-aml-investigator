@@ -58,6 +58,21 @@ def test_processes_share_one_request_limit(agent: psycopg.Connection) -> None:
         two.close()
 
 
+def test_evaluation_cases_are_never_handed_to_the_worker(
+    agent: psycopg.Connection,
+) -> None:
+    setup(db.admin_dsn())
+    pool = open_pool(db.admin_dsn(), size=1)
+    case_id = Store(pool).create_case("Atest", "batch", "running", "eval")
+    try:
+        assert case_id not in Store(pool).requeue_running()
+    finally:
+        pool.close()
+        with psycopg.connect(db.admin_dsn()) as admin:
+            for table in ("cases", "audit_log"):
+                admin.execute(f"DELETE FROM app.{table} WHERE case_id = %s", (case_id,))
+
+
 def test_no_label_columns_in_public(agent: psycopg.Connection) -> None:
     with agent:
         columns = agent.execute(
