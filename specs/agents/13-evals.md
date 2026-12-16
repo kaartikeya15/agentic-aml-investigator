@@ -78,7 +78,7 @@ Code: `app/agents/src/aml_agents/evals/`.
 | Metrics with intervals, reweighting | `metrics.py` | done |
 | Baselines (`make baselines`) | `baselines.py` | done |
 | Quality gate | `gate.py` | done |
-| `make eval`: resumable run over `eval`, summary, side-by-side diff | `run.py` | to do |
+| `make eval NAME=...`: resumable run over `eval`, waits out provider limits, compares the model, the score and both | `run.py` | done; not run on `eval` yet |
 | SAR judge and calibration against hand grades | `judge.py` | to do |
 
 **Baseline results on `eval`** (cutoffs chosen on `pool` for 0.95 recall, 95% intervals):

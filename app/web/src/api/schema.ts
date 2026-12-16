@@ -375,7 +375,7 @@ export interface components {
              * Source
              * @enum {string}
              */
-            source: "txn" | "kyc" | "graph" | "identity" | "sanctions" | "media";
+            source: "txn" | "kyc" | "graph" | "identity" | "sanctions" | "media" | "history";
             /** Tool */
             tool: string;
             /** Value */

@@ -21,7 +21,14 @@ from aml_agents.graph.state import CaseState, Json
 from aml_agents.llm import LLM, Priority, Record
 from aml_agents.risk import RiskModel
 from aml_agents.schemas import Evidence, Review
-from aml_agents.store import PostgresTools, Store, agent_kwargs, open_pool, setup
+from aml_agents.store import (
+    PostgresSlots,
+    PostgresTools,
+    Store,
+    agent_kwargs,
+    open_pool,
+    setup,
+)
 
 RECURSION_LIMIT = 25
 CONFIG = REPO_ROOT / "app" / "agents" / "config"
@@ -163,7 +170,7 @@ async def open_runner() -> AsyncIterator[Runner]:
     try:
         store = Store(pool)
         nodes = Nodes(
-            LLM(models_config(), recorder(store)),
+            LLM(models_config(), recorder(store), slots=PostgresSlots(pool)),
             PostgresTools(pool),
             RiskModel.load(risk_path),
             config,

@@ -9,11 +9,13 @@ from typing import Any
 
 import numpy as np
 from numpy.typing import NDArray
-from sklearn.ensemble import HistGradientBoostingClassifier
+from sklearn.linear_model import LogisticRegression
 from sklearn.model_selection import GroupKFold, cross_val_predict
+from sklearn.pipeline import make_pipeline
+from sklearn.preprocessing import StandardScaler
 
 from aml_agents.data import db
-from aml_agents.data.common import REPO_ROOT
+from aml_agents.data.common import REPO_ROOT, load_yaml
 from aml_agents.evals.metrics import (
     Outcome,
     precision,
@@ -22,10 +24,12 @@ from aml_agents.evals.metrics import (
     workload_reduction,
 )
 from aml_agents.risk import RiskModel, risk_features
+from aml_agents.risk_fit import out_of_fold
 from aml_agents.tools import network, txn
 from aml_agents.tools.base import EvidenceLog, connect, get_alert
 
 TARGET_RECALL = 0.95
+CONFIG = REPO_ROOT / "app/agents/config/graph.yaml"
 ALERTS = """
 SELECT l.alert_id, a.account_id, l.split, l.true_positive, l.weight,
   s.sanctions_genuine, s.media_true_hit,
@@ -92,28 +96,22 @@ def main() -> None:
     def matrix(part: list[Json]) -> Array:
         return np.array([[r["features"][n] for n in names] for r in part])
 
-    boosted = HistGradientBoostingClassifier(
-        random_state=0, max_iter=150, learning_rate=0.05
-    )
     groups = np.array([r["account_id"] for r in pool])
-    # Out-of-fold scores, so the cutoff isn't set on alerts the model has memorized.
-    boosted_pool = cross_val_predict(
-        boosted,
-        matrix(pool),
-        y,
-        groups=groups,
-        cv=GroupKFold(5),
-        method="predict_proba",
+    simple = make_pipeline(StandardScaler(), LogisticRegression(C=0.1, max_iter=3000))
+    # Out-of-fold scores, so no cutoff is set on alerts a model has memorized.
+    simple_pool = cross_val_predict(
+        simple, matrix(pool), y, groups=groups, cv=GroupKFold(5), method="predict_proba"
     )[:, 1]
-    boosted.fit(matrix(pool), y)
-    risk = RiskModel.load(REPO_ROOT / "data/config/risk.v2.json")
+    simple.fit(matrix(pool), y)
+    version = load_yaml(CONFIG)["risk_model"]
+    risk = RiskModel.load(REPO_ROOT / f"data/config/risk.{version}.json")
     scores: dict[str, tuple[Array, Array]] = {
         "rule score": (rule_scores(pool, pool), rule_scores(pool, held)),
+        "logistic regression": (simple_pool, simple.predict_proba(matrix(held))[:, 1]),
         "risk score": (
-            np.array([risk.score(r["features"]) for r in pool]),
+            out_of_fold(matrix(pool), y, groups),
             np.array([risk.score(r["features"]) for r in held]),
         ),
-        "boosted trees": (boosted_pool, boosted.predict_proba(matrix(held))[:, 1]),
     }
     results = [report("always escalate", held, np.ones(len(held), dtype=np.bool_))]
     for name, (on_pool, on_eval) in scores.items():

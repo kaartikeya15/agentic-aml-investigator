@@ -10,7 +10,7 @@ from aml_agents.graph.nodes import Nodes
 from aml_agents.risk import RiskModel
 from aml_agents.runner import Runner, open_checkpointer, recorder
 from aml_agents.schemas import Review
-from aml_agents.store import Store, open_pool, setup
+from aml_agents.store import PostgresSlots, Store, open_pool, setup
 from aml_agents.tools import lookup, network, screening, txn
 from aml_agents.tools.base import EvidenceLog, connect, get_alert
 from tests.fakes import FakeServer, FakeTools, decide
@@ -42,6 +42,22 @@ def test_agent_reads_alerts_but_never_labels(agent: psycopg.Connection) -> None:
                 agent.execute(f"SELECT * FROM truth.{table} LIMIT 1")
 
 
+def test_processes_share_one_request_limit(agent: psycopg.Connection) -> None:
+    setup(db.admin_dsn())
+    one, two = open_pool(db.admin_dsn(), size=1), open_pool(db.admin_dsn(), size=1)
+    try:
+        first = PostgresSlots(one).reserve(0.5)
+        second = PostgresSlots(two).reserve(0.5)  # as if from another process
+        assert second - first == pytest.approx(0.5, abs=0.1)
+        PostgresSlots(one).hold(2)
+        assert PostgresSlots(two).reserve(0) > 1.5
+    finally:
+        with agent:
+            agent.execute("UPDATE app.model_pace SET next_slot = now()")
+        one.close()
+        two.close()
+
+
 def test_no_label_columns_in_public(agent: psycopg.Connection) -> None:
     with agent:
         columns = agent.execute(
@@ -65,7 +81,7 @@ def test_every_tool_runs_as_the_agent_role(agent: psycopg.Connection) -> None:
             network.run_all(conn, alert, log)
             screening.run_all(conn, alert, index, log)
             found = [e.evidence_id for e in log.items]
-            assert " ".join(found) == "T1 K1 T2 T3 T4 K2 G1 G2 G3 I1 S1 M1"
+            assert " ".join(found) == "T1 K1 T2 T3 T4 K2 G1 G2 G3 G4 I1 S1 M1"
             # The facts for follow-up questions must agree with the case's own.
             facts = lookup.who_paid_whom(conn, alert, log).value
             totals, window = log.items[0].value, facts["in_alert_period"]
@@ -80,7 +96,7 @@ async def test_a_case_survives_a_restart_and_is_audited(
     agent: psycopg.Connection,
 ) -> None:
     setup(db.admin_dsn())
-    risk = RiskModel.load(REPO_ROOT / "data/config/risk.v2.json")
+    risk = RiskModel.load(REPO_ROOT / "data/config/risk.v3.json")
     settings = {"auto_close_below": 0.0, "qa_sample_share": 0.0}
     pool = open_pool(db.admin_dsn(), size=2)
     store = Store(pool)

@@ -64,11 +64,11 @@ openapi: ## Regenerate the screen's API client from the API (spec 12)
 	cd $(AGENTS) && uv run python -m aml_agents.api.openapi
 	cd app/web && COREPACK_ENABLE_DOWNLOAD_PROMPT=0 corepack pnpm gen
 
-dev: ## Run the 50 dev alerts through the graph: make dev NAME=qwen4-35b
+dev: ## Run the 50 dev alerts through the graph: make dev NAME=nemotron
 	cd $(AGENTS) && uv run --env-file $(ENV_FILE) python -m aml_agents.dev_run $(NAME) $(ARGS)
 
 baselines: ## Score the LLM-free baselines on the eval split (spec 13)
 	cd $(AGENTS) && uv run --env-file $(ENV_FILE) python -m aml_agents.evals.baselines
 
-eval: ## Run the eval split (spec 13)
-	@echo "make eval: not implemented yet (spec 13)"; exit 1
+eval: ## Run the 500 eval alerts; the same NAME continues a stopped run (spec 13)
+	cd $(AGENTS) && uv run --env-file $(ENV_FILE) python -m aml_agents.evals.run $(NAME) $(ARGS)

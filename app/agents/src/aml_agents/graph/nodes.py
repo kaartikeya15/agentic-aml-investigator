@@ -10,7 +10,7 @@ from langgraph.types import interrupt
 from aml_agents.citations import check_claims, placeholders
 from aml_agents.graph.state import CaseState, Json
 from aml_agents.llm import LLM, CallContext, LLMFailure, build_messages
-from aml_agents.risk import RiskModel, risk_features
+from aml_agents.risk import RiskModel, risk_features, similar_alerts
 from aml_agents.sar import as_text, assemble, fact_sentences, split_claims
 from aml_agents.schemas import (
     AnalystReport,
@@ -272,14 +272,19 @@ class Nodes:
             screened.get("sanctions_same_person", False),
             screened.get("adverse_news_about_customer", False),
         )
-        score = round(self.risk.score(features), 4)
-        return {"risk_score": score, "risk_version": self.risk.version}
+        log = EvidenceLog(evidence)
+        similar = similar_alerts(self.risk, features, log)
+        return {
+            "evidence": dump([similar]),
+            "risk_score": similar.value["real_among_similar_alerts_share"],
+            "risk_version": self.risk.version,
+        }
 
     async def decision(self, state: CaseState) -> Update:
-        # No identity, names or news text, and no risk score: an independent view.
+        # No identity, names or news text.
         seen = [
             e
-            for e in evidence_of(state, "txn", "kyc", "graph", "sanctions")
+            for e in evidence_of(state, "txn", "kyc", "graph", "sanctions", "history")
             if e.tool != "sanctions_match"
         ]
         forced = must_escalate(seen)

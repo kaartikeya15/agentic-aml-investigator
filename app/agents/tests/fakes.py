@@ -19,6 +19,7 @@ CONFIG: Json = {
         for r in ("fast", "reasoner", "writer")
     },
     "timeout_s": 5,
+    "backoff_s": 0.01,
     "seed": 7,
     "extra_body": {},
 }

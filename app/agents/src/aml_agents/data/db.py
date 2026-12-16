@@ -102,6 +102,10 @@ INDEXES = """
 ALTER TABLE transactions ADD PRIMARY KEY (txn_id);
 CREATE INDEX transactions_src_ts ON transactions (src, ts);
 CREATE INDEX transactions_dst_ts ON transactions (dst, ts);
+CREATE INDEX transactions_ach_src ON transactions (src, ts)
+  WHERE payment_format = 'ACH';
+CREATE INDEX transactions_ach_dst ON transactions (dst, ts)
+  WHERE payment_format = 'ACH';
 CREATE INDEX alerts_account ON alerts (account_id);
 ANALYZE;
 """

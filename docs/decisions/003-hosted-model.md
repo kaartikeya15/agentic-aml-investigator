@@ -13,8 +13,8 @@ so every experiment on 50 alerts took 50 minutes.
 ## Decision
 
 1. **Drop Part 2** (specs 20–23, the GPU work and its CI). Git history keeps them.
-2. **Use a hosted open-weight model**: Qwen4-35B-A3B on NVIDIA's free API. The local
-   model, its scripts and its settings are gone.
+2. **Use a hosted open-weight model** on NVIDIA's free API. The local model, its scripts
+   and its settings are gone. Which model: see Update below.
 3. **Any OpenAI-compatible server still works.** A bank would host the same model itself
    and change two lines in `models.yaml`.
 
@@ -41,6 +41,15 @@ model. In the new set it is 4 of 15.
 - The server still enforces the JSON schema and its `pattern`, so the model can't write
   digits outside placeholders. Checked against the live service.
 - The free tier allows about 40 requests a minute and is for development, not production.
-  Requests are spaced out, and retried when the service is busy.
+  One limit of 30 is shared by every process, through Postgres, retries included.
 - A hosted model can be retired without notice. The model name is logged with every call,
   and `make dev` re-checks a replacement in minutes.
+
+## Update (Dec 16): Nemotron 3.5 Super 120B
+
+Qwen4 was chosen first and answered 536 calls. Then it refused every request, and its page
+now says it has no free endpoint. Nemotron 3.5 Super 120B has one, and serves every role.
+
+With the new evidence (decision 004) it caught 50 of 60 real cases and closed 108 of 120
+false positives on 180 `pool` alerts, with no failed steps. One model is used for every
+role until a second one is shown to help on the same alerts.

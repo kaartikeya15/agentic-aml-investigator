@@ -129,6 +129,7 @@ Every tool returns `Evidence` with an `evidence_id`, a reference to its source r
 | network | `counterparty_graph(alert)` | `flow_in_alert_period`, `recipients_in_alert_period_count`, `top_senders_in_alert_period[]`, `top_recipients_before_alert[]` |
 | network | `follow_money(alert)` | `cycle_count`, `cycles[]`, `longest_chain` |
 | network | `find_common_endpoints(alert)` | accounts linked through ≥2 intermediaries: `shared_destinations[]`, `shared_origins[]` |
+| network | `ach_network(alert)` | `similar_amount_passed_on_count`, `most_accounts_one_sender_pays_count` |
 | screening | `sanctions_match(name, dob, country)` | `candidates[]` with `name_score`, `dob_match`, `country_match` |
 | screening | `media_search(name, k=5)` | `items[]` with `headline`, `text`, `name_score` |
 
@@ -211,4 +212,4 @@ app/agents/
 ## 9. Resolved questions
 
 - **`intake` is code.** The LLM comes back only if typology accuracy suffers (spec 13).
-- **`decision` doesn't see the `risk_score`** in v1. Spec 13 can measure both ways.
+- **`decision` sees the risk score** as evidence since v3 (decision 004).

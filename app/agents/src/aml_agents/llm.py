@@ -3,30 +3,32 @@
 import asyncio
 import hashlib
 import json
+import random
 import secrets
 import time
-from collections.abc import Callable, Sequence
+from collections.abc import Awaitable, Callable, Sequence
 from dataclasses import dataclass
 from functools import cache
 from pathlib import Path
-from typing import Any, Literal
+from typing import Any, Literal, Protocol
 
 import httpx2 as httpx
-from openai import APIError, AsyncOpenAI
-from openai.types.chat import ChatCompletionMessageParam
+from openai import APIConnectionError, APIError, APIStatusError, AsyncOpenAI
+from openai.types.chat import ChatCompletion, ChatCompletionMessageParam
 from pydantic import BaseModel, ValidationError
 
 PROMPTS = Path(__file__).parent / "prompts"
 PROMPT_VERSIONS = {
-    "shared": 3,
+    "shared": 4,
     "txn_analyst": 2,
     "network_analyst": 2,
     "screening": 2,
-    "decision": 2,
+    "decision": 3,
     "sar_writer": 3,
     "ask": 2,
 }
-TRANSPORT_RETRIES = 2  # unless configured; the SDK backs off exponentially
+RETRIES = 2  # unless configured
+MAX_WAIT_S = 60.0
 Role = Literal["fast", "reasoner", "writer"]
 Priority = Literal["interactive", "batch"]
 Record = dict[str, Any]
@@ -71,19 +73,53 @@ class CallContext:
     run_mode: Literal["eval", "live"] = "live"
 
 
-class Pace:
-    """Spaces out requests so a process stays under the provider's limit."""
+class Slots(Protocol):
+    """Hands out sending times. The provider counts requests per key, not per process,
+    so the real one is in Postgres, shared by the API, the worker and evaluations."""
 
-    def __init__(self, per_minute: float | None) -> None:
-        self.gap = 60 / per_minute if per_minute else 0.0
+    def reserve(self, gap_s: float) -> float:
+        """Take the next free slot, and return how many seconds away it is."""
+        ...
+
+    def hold(self, seconds: float) -> None:
+        """Hand out no slot for this long."""
+        ...
+
+
+class LocalSlots:
+    """For one process: tests, or a server without a shared limit."""
+
+    def __init__(self) -> None:
         self.next_slot = 0.0
 
-    async def wait(self) -> None:
+    def reserve(self, gap_s: float) -> float:
         now = time.monotonic()
         slot = max(now, self.next_slot)
-        self.next_slot = slot + self.gap
-        if slot > now:
-            await asyncio.sleep(slot - now)
+        self.next_slot = slot + gap_s
+        return slot - now
+
+    def hold(self, seconds: float) -> None:
+        self.next_slot = max(self.next_slot, time.monotonic() + seconds)
+
+
+class Pace:
+    """Spaces out requests, retries included, to stay under the provider's limit.
+
+    When the provider says "too many requests", every request waits, not only that one:
+    sending the others meanwhile would keep the limit tripped.
+    """
+
+    def __init__(self, per_minute: float | None, slots: Slots | None = None) -> None:
+        self.gap = 60 / per_minute if per_minute else 0.0
+        self.slots = slots or LocalSlots()
+
+    async def wait(self) -> None:
+        delay = await asyncio.to_thread(self.slots.reserve, self.gap)
+        if delay > 0:
+            await asyncio.sleep(delay)
+
+    async def hold(self, seconds: float) -> None:
+        await asyncio.to_thread(self.slots.hold, seconds)
 
 
 class LLM:
@@ -92,16 +128,17 @@ class LLM:
         config: dict[str, Any],
         on_record: Sink,
         transport: httpx.AsyncBaseTransport | None = None,
+        slots: Slots | None = None,
     ) -> None:
         self.config = config
         self.on_record = on_record
-        self.pace = Pace(config.get("requests_per_minute"))
+        self.pace = Pace(config.get("requests_per_minute"), slots)
         http = httpx.AsyncClient(transport=transport, timeout=config["timeout_s"])
         self.clients = {
             role: AsyncOpenAI(
                 base_url=c["base_url"],
                 api_key=c.get("api_key", "unused"),
-                max_retries=config.get("max_retries", TRANSPORT_RETRIES),
+                max_retries=0,  # `_with_retries` does it, at our own pace
                 http_client=http,
             )
             for role, c in config["roles"].items()
@@ -155,6 +192,26 @@ class LLM:
             raise LLMFailure(f"{node}: no valid answer: {'; '.join(problems)}")
         return best
 
+    async def _with_retries[R](self, send: Callable[[], Awaitable[R]]) -> R:
+        """Retry what may pass: limits, server errors, timeouts. Waits 2, 4, 8 ... s."""
+        retries = self.config.get("max_retries", RETRIES)
+        for attempt in range(retries + 1):
+            await self.pace.wait()
+            try:
+                return await send()
+            except (APIConnectionError, APIStatusError) as error:
+                status = getattr(error, "status_code", None)
+                passing = status is None or status in (408, 409, 429) or status >= 500
+                if not passing or attempt == retries:
+                    raise
+                wait = min(self.config.get("backoff_s", 2.0) * 2**attempt, MAX_WAIT_S)
+                wait *= random.uniform(0.75, 1.25)
+                if status == 429:
+                    await self.pace.hold(wait)
+                else:
+                    await asyncio.sleep(wait)
+        raise AssertionError("unreachable: the last attempt returns or raises")
+
     async def _send(
         self,
         ctx: CallContext,
@@ -188,10 +245,12 @@ class LLM:
             "messages": list(messages),
             "started_at": time.time(),
         }
-        await self.pace.wait()
         started = time.perf_counter()
-        try:
-            response = await self.clients[role].chat.completions.create(
+
+        async def send() -> ChatCompletion:
+            nonlocal started
+            started = time.perf_counter()  # latency leaves out the waiting
+            return await self.clients[role].chat.completions.create(
                 model=model,
                 messages=messages,
                 max_tokens=max_tokens,
@@ -214,6 +273,9 @@ class LLM:
                     "traceparent": f"00-{trace}-{secrets.token_hex(8)}-01",
                 },
             )
+
+        try:
+            response = await self._with_retries(send)
         except APIError as error:
             record |= {"error": f"{type(error).__name__}: {error}", "output": None}
             record["latency_s"] = round(time.perf_counter() - started, 3)

@@ -3,13 +3,13 @@
 roles:
   fast: &hosted
     base_url: https://integrate.api.nvidia.com/v1
-    model: qwen/qwen4-35b-a3b
+    model: nvidia/nemotron-3.5-super-vl-120b-a12b
     api_key_env: NVIDIA_API_KEY # read from .env, never written here
   reasoner: *hosted
   writer: *hosted
 timeout_s: 60 # per call
-requests_per_minute: 36 # the free tier allows about 40
-max_retries: 4 # on 429, 5xx and timeouts, with exponential backoff
+requests_per_minute: 30 # for all processes together; the free tier allows about 40
+max_retries: 6 # on 429, 5xx and timeouts, waiting 2, 4, 8, ... up to 60 s
 seed: 7
 # Passed through in the request body. Thinking is off: answers are short and structured.
 extra_body: { chat_template_kwargs: { enable_thinking: false } }

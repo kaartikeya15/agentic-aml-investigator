@@ -623,7 +623,8 @@
               "graph",
               "identity",
               "sanctions",
-              "media"
+              "media",
+              "history"
             ],
             "title": "Source",
             "type": "string"

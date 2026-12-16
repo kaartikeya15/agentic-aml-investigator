@@ -5,7 +5,7 @@ from typing import Any, Literal
 
 from pydantic import BaseModel, ConfigDict, Field, model_validator
 
-Source = Literal["txn", "kyc", "graph", "identity", "sanctions", "media"]
+Source = Literal["txn", "kyc", "graph", "identity", "sanctions", "media", "history"]
 # Ids are numbered per source, so parallel analysts can't hand out the same one.
 ID_PREFIX: dict[Source, str] = {
     "txn": "T",
@@ -14,6 +14,7 @@ ID_PREFIX: dict[Source, str] = {
     "identity": "I",
     "sanctions": "S",
     "media": "M",
+    "history": "H",
 }
 
 

@@ -106,6 +106,7 @@ export const EVIDENCE_TABS = [
   { id: "kyc", label: "KYC", sources: ["kyc", "identity"] },
   { id: "network", label: "Network", sources: ["graph"] },
   { id: "screening", label: "Screening", sources: ["sanctions", "media"] },
+  { id: "history", label: "Past alerts", sources: ["history"] },
 ] as const;
 
 export type EvidenceTab = (typeof EVIDENCE_TABS)[number]["id"];
@@ -126,6 +127,8 @@ const TOOL_LABELS: Record<string, string> = {
   expected_vs_actual: "Declared vs actual volume",
   identity: "Identity",
   counterparty_graph: "Counterparties",
+  ach_network: "ACH payments and the accounts around them",
+  similar_alerts: "How similar past alerts turned out",
   follow_money: "Cycles and payment chains",
   find_common_endpoints: "Shared senders and recipients",
   sanctions_match: "Sanctions list candidates",

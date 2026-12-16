@@ -4,4 +4,4 @@ case_timeout_s: { batch: 600, interactive: 300 } # a case usually takes about 30
 # threshold is chosen on `pool` (spec 13).
 auto_close_below: 0.0
 qa_sample_share: 0.1
-risk_model: v2
+risk_model: v3

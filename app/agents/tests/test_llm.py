@@ -16,6 +16,14 @@ async def test_requests_are_spaced_out() -> None:
     assert time.monotonic() - started >= 0.14
 
 
+async def test_a_rate_limit_holds_back_every_request() -> None:
+    pace = Pace(per_minute=None)
+    await pace.hold(0.1)
+    started = time.monotonic()
+    await pace.wait()
+    assert time.monotonic() - started >= 0.09
+
+
 def test_the_key_comes_from_the_environment(monkeypatch: pytest.MonkeyPatch) -> None:
     monkeypatch.setenv("NVIDIA_API_KEY", "secret")
     monkeypatch.setenv("AML_MODEL", "other/model")

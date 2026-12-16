@@ -96,7 +96,11 @@ def neighbourhood(conn: Connection, alert: Alert) -> Neighbourhood:
 
 
 def _follow(
-    conn: Connection, frontier: list[Payment], end: datetime, direction: Direction
+    conn: Connection,
+    frontier: list[Payment],
+    end: datetime,
+    direction: Direction,
+    only_ach: bool,
 ) -> list[tuple[Payment, Payment]]:
     """Pairs of (payment, a payment that could be the same money moving on)."""
     if direction == "out":
@@ -112,6 +116,7 @@ def _follow(
           SELECT * FROM transactions t
           WHERE {match} AND t.ts < %(end)s AND t.src <> t.dst
             AND t.usd BETWEEN f.low AND f.high
+            {"AND t.payment_format = 'ACH'" if only_ach else ""}
           LIMIT %(cap)s
         ) t ORDER BY f.n, t.ts, t.txn_id""",
         {
@@ -136,7 +141,11 @@ def _follow(
 
 
 def trails(
-    conn: Connection, alert: Alert, starts: list[Payment], direction: Direction
+    conn: Connection,
+    alert: Alert,
+    starts: list[Payment],
+    direction: Direction,
+    only_ach: bool = False,
 ) -> list[list[Payment]]:
     """Every trail of similar payments from `starts`, one per payment reached.
 
@@ -149,7 +158,9 @@ def trails(
         if not frontier:
             break
         following = []
-        for previous, p in _follow(conn, frontier, alert.window_end, direction):
+        for previous, p in _follow(
+            conn, frontier, alert.window_end, direction, only_ach
+        ):
             if p in found:
                 continue
             trail = found[previous]
@@ -366,3 +377,6 @@ def run_all(conn: Connection, alert: Alert, log: EvidenceLog) -> None:
     counterparty_graph(alert, near, log)
     follow_money(conn, alert, near, log)
     find_common_endpoints(alert, near, log)
+    from aml_agents.tools.ach import ach_network  # it builds on this module
+
+    ach_network(conn, alert, log)

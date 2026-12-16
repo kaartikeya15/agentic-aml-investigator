@@ -1,13 +1,15 @@
 """Tool logic on small inputs, and the risk score (spec 11)."""
 
+import math
 from datetime import date, datetime, timedelta
 from typing import Any
 
 import pytest
 
 from aml_agents.data.common import REPO_ROOT, load_yaml
-from aml_agents.risk import RiskModel, risk_features
+from aml_agents.risk import TOPICS, RiskModel, risk_features
 from aml_agents.schemas import NewsReading
+from aml_agents.tools.ach import relays
 from aml_agents.tools.base import Alert, EvidenceLog
 from aml_agents.tools.network import (
     Neighbourhood,
@@ -72,6 +74,12 @@ def test_money_that_left_before_it_arrived_is_not_a_cycle() -> None:
 def test_paying_each_other_is_not_a_cycle() -> None:
     there, back = pay(0, "s", "a"), pay(1, "a", "s")
     assert cycles("s", [[there], [there, back]], [[back]]) == []
+
+
+def test_relays_count_similar_and_same_amounts_passed_on() -> None:
+    received = [pay(0, "a", "s", 100), pay(1, "b", "s", 500)]
+    sent = [pay(5, "s", "c", 99), pay(6, "s", "d", 85), pay(200, "s", "e", 500)]
+    assert relays(received, sent) == (2, 1)  # the last one comes too late
 
 
 def test_common_endpoint_needs_two_intermediaries() -> None:
@@ -184,15 +192,19 @@ def test_media_matches_whole_names_only() -> None:
 
 
 def test_risk_model_matches_code_and_reacts_to_evidence() -> None:
-    model = RiskModel.load(REPO_ROOT / "data/config/risk.v2.json")
+    model = RiskModel.load(REPO_ROOT / "data/config/risk.v3.json")
     log = EvidenceLog()
     calm = risk_features(log.items, "R2", False, False)
-    log.add("graph", "follow_money", {}, {"cycle_count": 1})
-    loop = risk_features(log.items, "R2", False, False)
-    listed = risk_features(log.items, "R2", True, False)
-    scores = [model.score(f) for f in (calm, loop, listed)]
-    assert scores == sorted(scores) and 0 < scores[0] < scores[2] < 1
-    assert not {"country", "nationality", "age"} & model.weights.keys()
+    news = risk_features(log.items, "R2", False, True)
+    assert 0 < model.score(calm) < model.score(news) < 1
+    assert not {"country", "nationality", "age"} & set(model.features)
+    # Every feature belongs to a topic, or its effect would go unexplained.
+    assert {f for fs in TOPICS.values() for f in fs} == set(model.features)
+    raised, _ = model.topics(news)
+    assert "confirmed adverse news" in raised
+    # The contributions add up to the score exactly.
+    z = model.intercept + sum(model.contributions(news).values())
+    assert model.score(news) == pytest.approx(1 / (1 + math.exp(-z)))
     with pytest.raises(ValueError, match="version"):
         model.score({"log_volume": 1.0})
 

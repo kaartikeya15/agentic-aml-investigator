@@ -19,7 +19,7 @@ from aml_agents.runner import Runner, open_checkpointer, recorder
 from aml_agents.store import Store, open_pool, setup
 from tests.fakes import FakeServer, FakeTools, decide
 
-RISK = RiskModel.load(REPO_ROOT / "data/config/risk.v2.json")
+RISK = RiskModel.load(REPO_ROOT / "data/config/risk.v3.json")
 SETTINGS = {"auto_close_below": 0.0, "qa_sample_share": 0.0}
 TIMEOUTS = {"batch": 30.0, "interactive": 30.0}
 

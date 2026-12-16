@@ -48,6 +48,11 @@ ALTER TABLE app.cases ADD CONSTRAINT cases_status_check CHECK (status IN
 CREATE INDEX IF NOT EXISTS cases_alert ON app.cases (alert_id, created_at);
 CREATE INDEX IF NOT EXISTS cases_queue ON app.cases (created_at)
   WHERE status = 'queued';
+CREATE TABLE IF NOT EXISTS app.model_pace (
+  id int PRIMARY KEY CHECK (id = 1),
+  next_slot timestamptz NOT NULL
+);
+INSERT INTO app.model_pace VALUES (1, now()) ON CONFLICT DO NOTHING;
 """
 CLAIM = """
 UPDATE app.cases SET status = 'running', updated_at = now()
@@ -155,6 +160,33 @@ class Store:
         detail = {k: v for k, v in state.items() if k != "case_id"}
         self.audit(case_id, "finalized", detail)
         self.set_status(case_id, state["outcome"], state["qa_flag"])
+
+
+class PostgresSlots:
+    """The model provider's request limit, shared by every process (`llm.Pace`)."""
+
+    def __init__(self, pool: ConnectionPool[Connection]) -> None:
+        self.pool = pool
+
+    def reserve(self, gap_s: float) -> float:
+        with self.pool.connection() as conn:
+            row = conn.execute(
+                "UPDATE app.model_pace SET next_slot = greatest(next_slot, "
+                "clock_timestamp()) + make_interval(secs => %(gap)s) "
+                "RETURNING extract(epoch FROM next_slot - clock_timestamp())::float "
+                "- %(gap)s AS delay",
+                {"gap": gap_s},
+            ).fetchone()
+        assert row is not None
+        return float(row["delay"])
+
+    def hold(self, seconds: float) -> None:
+        with self.pool.connection() as conn:
+            conn.execute(
+                "UPDATE app.model_pace SET next_slot = greatest(next_slot, "
+                "clock_timestamp() + make_interval(secs => %s))",
+                (seconds,),
+            )
 
 
 class PostgresTools:

@@ -25,7 +25,7 @@ from tests.fakes import (
     sar,
 )
 
-RISK = RiskModel.load(REPO_ROOT / "data/config/risk.v2.json")
+RISK = RiskModel.load(REPO_ROOT / "data/config/risk.v3.json")
 APPROVE = {"action": "approve", "reviewer": "me"}
 
 
@@ -277,5 +277,5 @@ async def test_requests_follow_the_contract() -> None:
     wanted = {"X-Priority", "X-Agent-Node", "X-Case-Id", "X-Run-Mode", "traceparent"}
     assert all(wanted <= {k for k in wanted if k in h} for h in server.headers)
     record = server.records[-1]
-    assert record["prompts"][0].startswith("shared.v3@")
+    assert record["prompts"][0].startswith("shared.v4@")
     assert record["messages"] and record["output"]
