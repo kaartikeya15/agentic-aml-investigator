@@ -1,13 +1,13 @@
 # AML Investigator
 
 <!-- progress:start -->
-**Progress:** `███████████████░░░░░` **74%** (17/23 roadmap tasks)
+**Progress:** `████████████████░░░░` **78%** (18/23 roadmap tasks)
 
 <details><summary>By week</summary>
 
 | Phase | Done |
 |---|---|
-| Week 0 (Dec 5–7): Specs and data spike | `█████████░` 7/8 |
+| Week 0 (Dec 5–7): Specs and data spike | `██████████` 8/8 |
 | Week 1 (Dec 8–14): Data and agent core | `██████████` 3/3 |
 | Week 2 (Dec 15–21): Product, quality and finish | `██████░░░░` 7/12 |
 

@@ -9,7 +9,7 @@ Dates are targets for December 2026. The inference part was dropped on Dec 15
 - [x] Data spike on HI-Small: date range, laundering rate, rule FP rates → `docs/decisions/002-data-spike.md`
 - [x] Update spec 10 rule windows from the spike
 - [x] Approve specs 00, 01, 10, 11
-- [ ] Review spec 13 (12 approved Dec 12)
+- [x] Review spec 13 (12 approved Dec 12, 13 approved Dec 18)
 - [x] Python (uv) toolchain, Docker Compose skeleton, Makefile
 - [x] Spec 02 Phase A: GitHub repo, `ci.yml`, dependabot
 
