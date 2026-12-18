@@ -156,3 +156,8 @@ Docker, with reloading.
 ## Status
 
 See `ROADMAP.md`.
+
+## Licence
+
+The code is under the MIT licence (`LICENSE`). The AMLworld data is not included, and has
+its own terms.
