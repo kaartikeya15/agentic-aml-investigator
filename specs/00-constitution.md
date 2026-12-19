@@ -1,7 +1,5 @@
 # 00 — Constitution
 
-**Status:** approved (2026-12-06)
-
 These principles apply to every spec. Changing one requires a decision record.
 
 ## Product principles
@@ -29,7 +27,7 @@ These principles apply to every spec. Changing one requires a decision record.
    companies only. Adverse-media items are generated and never describe real private
    individuals.
 7. **Keep it simple.** Prefer fewer nodes, services and experiments done well. A new
-   component needs a measured reason (see `docs/decisions/001-simplify-scope.md`).
+   component needs a measured reason (`docs/decisions/001-simplify-scope.md`).
 
 ## Engineering principles
 
@@ -43,5 +41,5 @@ These principles apply to every spec. Changing one requires a decision record.
 ## Out of scope
 
 - Real bank integrations, real case-management systems, actual regulatory filing (BSA E-Filing)
-- Model training or fine-tuning (a possible Phase 3, not now)
+- Model training or fine-tuning
 - Any commercial use. This is a personal, non-commercial learning project.

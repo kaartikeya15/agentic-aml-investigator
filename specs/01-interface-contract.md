@@ -2,14 +2,14 @@
 
 How the agents talk to a model. Any server that meets this can be used.
 
-**Contract version:** 0.3 (2026-12-15, after `docs/decisions/003-hosted-model.md`)
+**Contract version:** 0.3 (`docs/decisions/003-hosted-model.md`)
 
 ## 1. Transport
 
 - **API:** OpenAI-compatible `POST /v1/chat/completions`.
-- Each *role* (`fast`, `reasoner`, `writer`) resolves to a base URL, a model and the name
+- Each *role* (`fast`, `reasoner`, `writer`, `judge`) resolves to a base URL, a model and the name
   of the environment variable with its key, in `app/agents/config/models.yaml`. Code never
-  names a model. Today one model serves every role.
+  names a model. One model serves the three agent roles; the judge uses another.
 - **Keys** are read from the environment (`.env` locally) and never logged.
 - **Limits:** requests are spaced out to stay under `requests_per_minute`. Errors 429 and
   5xx, and timeouts, are retried with exponential backoff.

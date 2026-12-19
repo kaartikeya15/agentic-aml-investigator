@@ -1,8 +1,5 @@
 # 005 — Code limits what may close, and no borderline investigator
 
-**Date:** 2026-12-16
-**Status:** accepted
-
 ## Context
 
 Decision 004 found that the model decides about as well as the risk score, and that its

@@ -1,14 +1,12 @@
 # 002 — Data spike on HI-Small: trim the tail, retune R2 and R3
 
-**Date:** 2026-12-05
-**Status:** accepted
-
 ## Context
 
-Spec 10 required a spike on AMLworld HI-Small before freezing its rules. Scripts:
+The monitoring rules needed thresholds that fit the data, so AMLworld HI-Small was
+profiled before any rule was fixed. Scripts:
 `scripts/spike_hi_small.py` (dataset profile and default rules) and
-`scripts/spike_sweep.py` (R2/R3 threshold sweep). Reports are written to
-`results/spike/` (gitignored); the numbers below are copied from them.
+`scripts/spike_sweep.py` (R2/R3 threshold sweep). Their reports go to
+`results/spike/`, which is not committed; the numbers below come from them.
 
 ## Findings
 

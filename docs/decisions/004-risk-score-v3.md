@@ -1,8 +1,5 @@
 # 004 — A stronger risk score, shown to the model
 
-**Date:** 2026-12-16
-**Status:** accepted
-
 ## Context
 
 On the 50 `dev` alerts the model caught 11 of 15 real cases and closed 24 of 35 false

@@ -1,7 +1,5 @@
 # 10 — Domain and Data
 
-**Status:** approved (2026-12-06)
-
 ## Why
 
 The system needs realistic alerts with known ground truth so that its decisions can be
@@ -12,12 +10,12 @@ public transaction dataset with synthetic layers generated on top of it.
 
 | Layer | Source | Notes |
 |---|---|---|
-| Transactions | **IBM AMLworld** (Kaggle: "IBM Transactions for Anti Money Laundering"). Start with `HI-Small` | Synthetic, with a laundering label per transaction and pattern files (fan-in, fan-out, cycle, scatter-gather, gather-scatter, bipartite, stack) |
+| Transactions | **IBM AMLworld** (Kaggle: "IBM Transactions for Anti Money Laundering"), the `HI-Small` set | Synthetic, with a laundering label per transaction and pattern files (fan-in, fan-out, cycle, scatter-gather, gather-scatter, bipartite, stack) |
 | Accounts / customers | Generated (Faker plus rules) | One KYC profile per account: type (individual/business), occupation or industry, declared expected monthly volume, onboarding date, risk rating |
 | Sanctions list | **OFAC SDN** (public domain) plus invented entries | Some synthetic customers deliberately match an invented entry: exactly, or with typos and transliterations |
 | Adverse media | Generated corpus | Short synthetic news items about *synthetic* entities: true hits, name-collision false hits, irrelevant items |
 
-## Week-0 data spike (done)
+## Data spike
 
 See `docs/decisions/002-data-spike.md`. In short: HI-Small's main activity covers
 **10 days (Sep 1–10, 2022)**, followed by a tail that is mostly laundering, so we **use
@@ -106,7 +104,7 @@ Rules:
 Splits are **account-disjoint**: `dev` and `eval` take at most one alert per account, and
 that account's other alerts are marked `held_out` and not used anywhere.
 
-**`dev` was redrawn on Dec 7.** By chance, 80% of the first set's true positives had a
+**`dev` was redrawn once.** By chance, 80% of the first set's true positives had a
 confirmed sanctions or news match, against 26% elsewhere, which made it too easy. The new
 set is also stratified by confirmed match (27%). The first set is still drawn before
 `eval`, then marked `held_out`, so `eval` and its hash are unchanged.

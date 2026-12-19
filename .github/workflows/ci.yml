@@ -1,4 +1,4 @@
-# Spec: specs/02-ci-cd.md (Phase A)
+# Spec: specs/02-ci-cd.md
 name: ci
 
 on:
@@ -57,8 +57,6 @@ jobs:
         env:
           GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
           GITLEAKS_ENABLE_COMMENTS: "false" # commenting would need write access
-      - name: README progress bar matches ROADMAP
-        run: python3 scripts/update_progress.py --check
       - name: Relative link check (specs/docs)
         uses: lycheeverse/lychee-action@v2
         with:

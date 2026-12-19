@@ -1,7 +1,5 @@
 # Agent System: Architecture and Scope
 
-**Status:** reviewed (2026-12-06)
-
 An overview in one place: what it does, how it uses LangGraph, what each node
 does, how retries are capped, and what we are optimizing. The detailed requirements live
 in specs 10–13; if this file and a spec disagree, the spec wins and this file is fixed.
@@ -197,7 +195,7 @@ app/agents/
   tests/             fakes.py: fake model server and tools
 ```
 
-## 8. Decisions in this document to confirm
+## 8. Design choices
 
 1. **Every run goes through the worker**, including interactive runs. This is simpler
    than running graphs in the api process too. It costs one queue hop, which is small
@@ -209,7 +207,7 @@ app/agents/
 6. **Human edits aren't citation-checked.** An edited SAR is stored as human-authored text
    and marked as such in the audit trail.
 
-## 9. Resolved questions
+## 9. Settled questions
 
 - **`intake` is code.** The LLM comes back only if typology accuracy suffers (spec 13).
 - **`decision` sees the risk score** as evidence since v3 (decision 004).

@@ -1,7 +1,5 @@
 # 12 — API (Python) and Investigator UI (TypeScript)
 
-**Status:** approved (Dec 12). Built Dec 13: API, worker, screen and Docker Compose.
-
 ## Why
 
 The human review step is the product. A bank will only adopt this if an investigator can
@@ -25,7 +23,7 @@ Queue: the `app.cases` table itself. `POST …/run` adds a `queued` case; `make 
 claims the oldest, interactive first, with `FOR UPDATE SKIP LOCKED`. No Redis. A case a
 stopped worker left running resumes from its checkpoint. Reviews and follow-up questions run in the API.
 
-**Decided on approval:** no word-by-word streaming of the writer (its raw output is JSON
+**Decided:** no word-by-word streaming of the writer (its raw output is JSON
 with placeholders), no `/metrics`, no login (a reviewer name per review; a
 bank would plug in its own sign-in), and the report is stored as sentences with their
 evidence ids, so every sentence can be checked.
@@ -63,7 +61,7 @@ The TypeScript API client is generated from the FastAPI OpenAPI schema (`openapi
 
 ## Plan
 
-**Step 1, API (done).** `api/app.py`, `api/models.py`, `worker.py`, `ask.py`,
+**Step 1, API.** `api/app.py`, `api/models.py`, `worker.py`, `ask.py`,
 `tools/lookup.py`. Tests: `test_api.py` (whole flow with a fake model, needs the local
 database) and `test_ask.py`.
 
@@ -71,7 +69,7 @@ First real run: a case streamed its steps and stopped in review. Asked who recei
 money and whether that account paid anyone else, the model looked the account up by
 itself and answered correctly with cited figures in 18 s.
 
-**Step 2, UI (done).** Next.js 16 in `app/web`, talking to the API from the browser.
+**Step 2, UI.** Next.js 16 in `app/web`, talking to the API from the browser.
 `make openapi` writes the API's schema to `app/web/src/api/openapi.json` and generates
 `src/api/schema.ts` from it; `test_openapi.py` fails if the committed schema is stale.
 

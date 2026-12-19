@@ -7,7 +7,7 @@ data. Figures come from `results/data/summary.json`.
 
 | Layer | Source | Real or synthetic | Licence |
 |---|---|---|---|
-| Transactions, laundering labels, typologies | IBM AMLworld `HI-Small` (Kaggle) | Synthetic (IBM's simulator) | To confirm on the Kaggle page before publishing anything derived from it |
+| Transactions, laundering labels, typologies | IBM AMLworld `HI-Small` (Kaggle) | Synthetic (IBM's simulator) | As stated on the Kaggle dataset page; the data is not redistributed here |
 | Sanctions list | OFAC SDN individuals (7,574) | **Real, public** | US government work, public domain |
 | Extra sanctions entries (600) | Generated | Synthetic | – |
 | Customers, news items | Generated (Faker names, templates) | Synthetic | – |

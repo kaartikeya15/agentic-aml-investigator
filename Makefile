@@ -42,7 +42,7 @@ db-reset: ## Stop the stack and delete its data
 db-shell: ## psql into the dev database
 	$(COMPOSE) exec postgres psql -U aml -d aml
 
-spike: ## Re-run the week-0 data spike and sweep (needs data/raw/HI-Small_*)
+spike: ## Re-run the data spike and threshold sweep (decision 002) (needs data/raw/HI-Small_*)
 	uv run scripts/spike_hi_small.py && uv run scripts/spike_sweep.py
 
 data: ## Build the database, alerts and splits (spec 10)

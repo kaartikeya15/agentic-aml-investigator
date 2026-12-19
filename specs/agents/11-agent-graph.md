@@ -1,7 +1,5 @@
 # 11 — Agent Graph (LangGraph, Python)
 
-**Status:** approved (2026-12-06)
-
 ## Why
 
 L1 investigation is a fixed procedure with steps that can run in parallel: collect
@@ -58,8 +56,7 @@ report. A case is auto-closed only when the model says close *and* the risk scor
 
 **Who sees the customer's identity:** name, date of birth, nationality, country and city
 go only to `screening` and `sar_writer`. The analysts and `decision` never see them.
-`decision` gets a summary of the screening verdicts instead, and doesn't see the risk
-score, so the two stay independent.
+`decision` gets a summary of the screening verdicts instead.
 
 ## Node contracts
 
@@ -191,7 +188,8 @@ Checkpointer: `PostgresSaver`. `thread_id = case_id`.
 ## Acceptance criteria
 
 - [x] Graph runs end to end on the `dev` split against a real model
-- [ ] Every output passes schema validation, and 100% of rendered claims pass `citation_check`
+- [x] Every output passes schema validation, and 100% of rendered claims pass `citation_check`
+      (all 183 escalation reports on `eval`)
 - [x] `citation_check` unit tests cover all three failure rules
 - [x] Tests with a fake model server cover every cap in Retries: transport errors, invalid
       output, failed citations, an analyst failing (no auto-close)
@@ -201,7 +199,7 @@ Checkpointer: `PostgresSaver`. `thread_id = case_id`.
 
 ## Plan
 
-**Step 1, no LLM (done).**
+**Step 1, no LLM.**
 
 | Module (`app/agents/src/aml_agents/`) | Does |
 |---|---|
@@ -219,7 +217,7 @@ The limits were set after looking at the known cycles in AMLworld. On samples of
 it finds a loop in 37% of cycle alerts and 1% of false positives. Many of the rest are
 still open when the alert fires.
 
-**Step 2, the graph (done).**
+**Step 2, the graph.**
 
 | Module | Does |
 |---|---|
@@ -230,7 +228,7 @@ still open when the alert fires.
 | `dev_run.py` | `make dev`: the `dev` alerts against the configured model |
 | `tests/fakes.py` | Fake model server and tools, so CI needs neither a model nor a database |
 
-**What the first `dev` run changed** (Qwen3.5-9B, 50 alerts, prompts v1: 8 of 15 true
+**What the first `dev` run changed** (an early local model, Qwen3.5-9B, 50 alerts, prompts v1: 8 of 15 true
 positives caught, 23 of 35 false positives closed):
 
 - The model closed 5 cases despite confirmed adverse news → the policy rule.
@@ -258,18 +256,18 @@ reports led to:
 All three now pass, but one still has a sentence that misdescribes real numbers (the known
 limit below).
 
-**Writer v3 (Dec 11):** the model writes only *what* is suspicious and *why*. Code writes
+**Writer v3:** the model writes only *what* is suspicious and *why*. Code writes
 who, when, where and how from fixed sentences that use the same placeholders and check,
 leaving out any whose value is missing, so every total and date is right and sits next
 to the model's reading of it. Code also drops sentences repeated from *what*, and the
 `pattern` stops words running together. On 6 escalations (3 old failures, 3 from the new
 `dev`), all 6 reports passed. One still called a fan-in a fan-out.
 
-**Step 3, `ask` (done).** `ask.py`. Lookups: `payments_with`, `account_activity`,
+**Step 3, `ask`.** `ask.py`. Lookups: `payments_with`, `account_activity`,
 `path_to` (`tools/lookup.py`), each about an account the model names, which code checks
 first. Answers are stored in the audit log and never change the case.
 
-**Who paid whom (Dec 15):** the model swapped senders and recipients in follow-up
+**Who paid whom:** the model swapped senders and recipients in follow-up
 answers, and called fan-in "fan-out". `counterparty_graph` gave it one mixed list that
 also counted payments from before the alert without saying so. Now:
 - `counterparty_graph` has separate lists of senders and recipients, for the alert period
